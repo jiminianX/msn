@@ -4,6 +4,7 @@ We may be required to use a new database at any point.
 """
 import functools
 import os
+from urllib.parse import quote_plus
 
 import pymongo as pm
 
@@ -15,6 +16,11 @@ SE_DB = 'seDB'
 client = None
 
 MONGO_ID = '_id'
+
+# Environment variables read when CLOUD_MONGO=1.
+MONGO_HOST_VAR = 'MONGO_HOST'      # e.g. cluster0.abc12.mongodb.net
+MONGO_USER_VAR = 'MONGO_USER'
+MONGO_PASSWD_VAR = 'MONGO_PASSWD'
 
 
 class DatabaseDown(Exception):
@@ -42,6 +48,33 @@ SERVER_SELECTION_TIMEOUT_MS = 2000
 PING_TIMEOUT_MS = 500
 
 
+def cloud_uri():
+    """
+    Build the Atlas connection string from the environment.
+
+    The cluster host and user live in the environment rather than in
+    code, so each deployment (and each team) can point at its own
+    cluster without a code change. Credentials are percent-escaped
+    because Atlas passwords may contain characters such as @ : / that
+    would otherwise be read as part of the URI's structure.
+
+    Raises:
+        ValueError: Naming every required variable that is unset.
+    """
+    settings = {name: os.environ.get(name)
+                for name in (MONGO_HOST_VAR, MONGO_USER_VAR,
+                             MONGO_PASSWD_VAR)}
+    missing = [name for name, value in settings.items() if not value]
+    if missing:
+        raise ValueError('To use Mongo in the cloud, set: '
+                         + ', '.join(missing) + '.')
+    user = quote_plus(settings[MONGO_USER_VAR])
+    password = quote_plus(settings[MONGO_PASSWD_VAR])
+    return (f'mongodb+srv://{user}:{password}'
+            f'@{settings[MONGO_HOST_VAR]}/'
+            '?retryWrites=true&w=majority')
+
+
 def connect_db():
     """
     This provides a uniform way to connect to the DB across all uses.
@@ -54,16 +87,14 @@ def connect_db():
     if client is None:  # not connected yet!
         print('Setting client because it is None.')
         if os.environ.get('CLOUD_MONGO', LOCAL) == CLOUD:
-            password = os.environ.get('MONGO_PASSWD')
-            if not password:
-                raise ValueError('You must set your password '
-                                 + 'to use Mongo in the cloud.')
             print('Connecting to Mongo in the cloud.')
+            # connect=False defers opening sockets until first use.
+            # PythonAnywhere forks its web workers, and a client that
+            # connected before the fork is not safe to use after it.
             client = pm.MongoClient(
-                f'mongodb+srv://gcallah:{password}'
-                + '@koukoumongo1.yud9b.mongodb.net/'
-                + '?retryWrites=true&w=majority',
-                serverSelectionTimeoutMS=SERVER_SELECTION_TIMEOUT_MS)
+                cloud_uri(),
+                serverSelectionTimeoutMS=SERVER_SELECTION_TIMEOUT_MS,
+                connect=False)
         else:
             print("Connecting to Mongo locally.")
             client = pm.MongoClient(

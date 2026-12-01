@@ -140,6 +140,46 @@ make all_tests
 
 This command runs flake8 linting and pytest tests for the project's packages.
 
+## Using MongoDB Atlas (Cloud)
+
+Set `CLOUD_MONGO=1` to use a MongoDB Atlas cluster instead of a local `mongod`. The connection is configured entirely from the environment:
+
+| Variable | Example | Meaning |
+|----------|---------|---------|
+| `CLOUD_MONGO` | `1` | Use Atlas instead of `localhost:27017`. |
+| `MONGO_HOST` | `cluster0.abc12.mongodb.net` | The cluster host from Atlas's **Connect → Drivers** string (the part after `@`). |
+| `MONGO_USER` | `msn-app` | An Atlas database user. |
+| `MONGO_PASSWD` | | That user's password. Never commit it. |
+
+If any of the last three is missing, the server reports which ones. To load the CSV data into Atlas, run `make seed` with these variables set.
+
+## Deploying to PythonAnywhere
+
+The API connects to MongoDB over a non-HTTP connection, which PythonAnywhere allows **only on paid accounts**. On a free account, the database-backed endpoints return 503.
+
+1. In a PythonAnywhere Bash console, clone the repo and create a virtualenv with the newest Python offered, for example `mkvirtualenv --python=python3.13 msn-venv`. Then run `pip install -r requirements.txt`.
+2. On the **Web** tab, add a new web app with **Manual configuration**, choosing the same Python version as the virtualenv, and set its virtualenv to `msn-venv`.
+3. Edit the WSGI file linked from the Web tab so that it contains only:
+
+   ```python
+   import os
+   import sys
+
+   os.environ['CLOUD_MONGO'] = '1'
+   os.environ['MONGO_HOST'] = 'cluster0.abc12.mongodb.net'
+   os.environ['MONGO_USER'] = 'msn-app'
+   os.environ['MONGO_PASSWD'] = 'your-atlas-password'
+
+   path = '/home/YOUR_PA_USERNAME/msn'
+   if path not in sys.path:
+       sys.path.append(path)
+
+   from server.endpoints import app as application  # noqa
+   ```
+
+4. In Atlas, under **Network Access**, allow `0.0.0.0/0`. PythonAnywhere's outbound IP addresses are not fixed.
+5. Click **Reload** on the Web tab, then open `https://YOUR_PA_USERNAME.pythonanywhere.com/venues`. If it fails, check the error log linked from the Web tab.
+
 ## Planned Features
 
 Still to come:

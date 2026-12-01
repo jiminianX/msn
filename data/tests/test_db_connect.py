@@ -126,6 +126,53 @@ def test_connect_db_cloud_needs_password(monkeypatch):
         dbc.connect_db()
 
 
+@pytest.fixture
+def cloud_env(monkeypatch):
+    monkeypatch.setenv('CLOUD_MONGO', dbc.CLOUD)
+    monkeypatch.setenv(dbc.MONGO_HOST_VAR, 'cluster0.abc12.mongodb.net')
+    monkeypatch.setenv(dbc.MONGO_USER_VAR, 'msn-app')
+    monkeypatch.setenv(dbc.MONGO_PASSWD_VAR, 'secret')
+    monkeypatch.setattr(dbc.pm, 'MongoClient', FakeClient)
+
+
+def test_connect_db_cloud_reads_host_and_user_from_env(cloud_env):
+    client = dbc.connect_db()
+    assert client.args[0] == (
+        'mongodb+srv://msn-app:secret@cluster0.abc12.mongodb.net/'
+        '?retryWrites=true&w=majority')
+
+
+def test_connect_db_cloud_escapes_credentials(cloud_env, monkeypatch):
+    """
+    Atlas-generated passwords can contain @ : / which would otherwise
+    be read as URI delimiters and silently point at the wrong host.
+    """
+    monkeypatch.setenv(dbc.MONGO_PASSWD_VAR, 'p@ss:w/rd')
+    uri = dbc.connect_db().args[0]
+    assert 'p%40ss%3Aw%2Frd@cluster0.abc12.mongodb.net' in uri
+
+
+def test_connect_db_cloud_defers_connecting(cloud_env):
+    """
+    PythonAnywhere forks worker processes; a client that connected
+    before the fork is unsafe to use after it.
+    """
+    assert dbc.connect_db().kwargs['connect'] is False
+
+
+def test_connect_db_cloud_names_every_missing_var(monkeypatch):
+    monkeypatch.setenv('CLOUD_MONGO', dbc.CLOUD)
+    for name in (dbc.MONGO_HOST_VAR, dbc.MONGO_USER_VAR,
+                 dbc.MONGO_PASSWD_VAR):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(dbc.pm, 'MongoClient', FakeClient)
+    with pytest.raises(ValueError) as err:
+        dbc.connect_db()
+    for name in (dbc.MONGO_HOST_VAR, dbc.MONGO_USER_VAR,
+                 dbc.MONGO_PASSWD_VAR):
+        assert name in str(err.value)
+
+
 def test_get_collection_connects_on_demand(fake_mongo):
     """
     The regression test: with client still None, the old

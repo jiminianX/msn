@@ -416,6 +416,7 @@ VENUE_READ_ENDPOINTS = [
     ep.VENUES_EP,
     f'{ep.VENUES_EP}/MSG',
     f'{ep.TEAMS_EP}/NYK/venue',
+    f'{ep.TEAMS_EP}/NYK/distance/BOS',
     ep.NEAREST_EP,
     ep.BY_CAPACITY_EP,
 ]
@@ -926,6 +927,7 @@ TEAM_READ_ENDPOINTS = [
     ep.TEAMS_EP,
     f'{ep.TEAMS_EP}/NYK',
     f'{ep.TEAMS_EP}/NYK/venue',
+    f'{ep.TEAMS_EP}/NYK/distance/BOS',
 ]
 
 
@@ -1098,4 +1100,28 @@ def test_get_team_home_venue_unknown_team():
 def test_get_team_home_venue_missing_venue(monkeypatch):
     monkeypatch.setattr(data_load, 'get_venue', lambda venue_id: None)
     resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/NYK/venue')
+    assert resp.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_get_team_distance():
+    resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/NYK/distance/BOS')
+    assert resp.status_code == HTTPStatus.OK
+    miles = resp.get_json()[ep.DISTANCE_RESP]
+    assert miles == pytest.approx(187.5, abs=1.0)
+
+
+def test_get_team_distance_same_team():
+    resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/NYK/distance/NYK')
+    assert resp.status_code == HTTPStatus.OK
+    assert resp.get_json()[ep.DISTANCE_RESP] == pytest.approx(0)
+
+
+@pytest.mark.parametrize('team_id,other_team_id', [
+    ('XYZ', 'BOS'),
+    ('NYK', 'XYZ'),
+])
+def test_get_team_distance_unknown_team(team_id, other_team_id):
+    resp = TEST_CLIENT.get(
+        f'{ep.TEAMS_EP}/{team_id}/distance/{other_team_id}'
+    )
     assert resp.status_code == HTTPStatus.NOT_FOUND

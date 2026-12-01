@@ -623,3 +623,28 @@ class TeamVenue(Resource):
     def get(self, team_id):
         venue = get_team_home_venue(team_id)
         return {VENUE_RESP: venue}
+
+
+@api.route(f'{TEAMS_EP}/<team_id>/distance/<other_team_id>')
+@api.doc(params={
+    'team_id': 'First team identifier, e.g. NYK',
+    'other_team_id': 'Second team identifier, e.g. BOS',
+})
+class TeamDistance(Resource):
+    """Calculate the distance between two teams' home venues."""
+
+    @api.response(HTTPStatus.OK.value, 'Success')
+    @api.response(HTTPStatus.NOT_FOUND.value, 'Team or venue not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
+    def get(self, team_id, other_team_id):
+        first = get_team_home_venue(team_id)
+        second = get_team_home_venue(other_team_id)
+
+        miles = distance_miles(
+            first['latitude'], first['longitude'],
+            second['latitude'], second['longitude'],
+        )
+
+        return {DISTANCE_RESP: miles}

@@ -595,3 +595,31 @@ class Team(Resource):
         if team is None:
             raise wz.NotFound(f'No team found with id {team_id!r}.')
         return {TEAM_RESP: team}
+
+
+def get_team_home_venue(team_id):
+    """Return a team's home venue or raise NotFound."""
+    team = data_load.get_team(team_id)
+    if team is None:
+        raise wz.NotFound(f'No team found with id {team_id!r}.')
+
+    venue = data_load.get_venue(team[data_load.VENUE_ID])
+    if venue is None:
+        raise wz.NotFound(f'No home venue found for {team_id!r}.')
+
+    return venue
+
+
+@api.route(f'{TEAMS_EP}/<team_id>/venue')
+@api.doc(params={'team_id': 'Team identifier, e.g. NYK'})
+class TeamVenue(Resource):
+    """Retrieve a team's home venue."""
+
+    @api.response(HTTPStatus.OK.value, 'Success')
+    @api.response(HTTPStatus.NOT_FOUND.value, 'Team or venue not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
+    def get(self, team_id):
+        venue = get_team_home_venue(team_id)
+        return {VENUE_RESP: venue}

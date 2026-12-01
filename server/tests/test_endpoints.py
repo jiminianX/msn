@@ -415,6 +415,7 @@ def test_get_venues_by_capacity_bad_limit(bad_limit):
 VENUE_READ_ENDPOINTS = [
     ep.VENUES_EP,
     f'{ep.VENUES_EP}/MSG',
+    f'{ep.TEAMS_EP}/NYK/venue',
     ep.NEAREST_EP,
     ep.BY_CAPACITY_EP,
 ]
@@ -924,6 +925,7 @@ def test_team_venue_resolves_through_the_api():
 TEAM_READ_ENDPOINTS = [
     ep.TEAMS_EP,
     f'{ep.TEAMS_EP}/NYK',
+    f'{ep.TEAMS_EP}/NYK/venue',
 ]
 
 
@@ -1079,3 +1081,21 @@ def test_get_venues_name_with_city():
     venues = resp.get_json()[ep.VENUES_RESP]
 
     assert set(venues) == {'MSG'}
+
+
+@pytest.mark.parametrize('team_id', ['NYK', 'nyk'])
+def test_get_team_home_venue(team_id):
+    resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/{team_id}/venue')
+    assert resp.status_code == HTTPStatus.OK
+    assert resp.get_json()[ep.VENUE_RESP]['venue_id'] == 'MSG'
+
+
+def test_get_team_home_venue_unknown_team():
+    resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/XYZ/venue')
+    assert resp.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_get_team_home_venue_missing_venue(monkeypatch):
+    monkeypatch.setattr(data_load, 'get_venue', lambda venue_id: None)
+    resp = TEST_CLIENT.get(f'{ep.TEAMS_EP}/NYK/venue')
+    assert resp.status_code == HTTPStatus.NOT_FOUND

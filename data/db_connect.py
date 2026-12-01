@@ -70,8 +70,9 @@ def cloud_uri():
                          + ', '.join(missing) + '.')
     user = quote_plus(settings[MONGO_USER_VAR])
     password = quote_plus(settings[MONGO_PASSWD_VAR])
+    host = settings[MONGO_HOST_VAR].strip().rstrip('/')
     return (f'mongodb+srv://{user}:{password}'
-            f'@{settings[MONGO_HOST_VAR]}/'
+            f'@{host}/'
             '?retryWrites=true&w=majority')
 
 

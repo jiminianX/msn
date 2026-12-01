@@ -152,6 +152,16 @@ def test_connect_db_cloud_escapes_credentials(cloud_env, monkeypatch):
     assert 'p%40ss%3Aw%2Frd@cluster0.abc12.mongodb.net' in uri
 
 
+def test_connect_db_cloud_tolerates_pasted_host(cloud_env, monkeypatch):
+    """
+    Copying the host out of Atlas's connection string often brings the
+    trailing slash along, which would leave '//' in the URI.
+    """
+    monkeypatch.setenv(dbc.MONGO_HOST_VAR, ' cluster0.abc12.mongodb.net/ ')
+    uri = dbc.connect_db().args[0]
+    assert '@cluster0.abc12.mongodb.net/?' in uri
+
+
 def test_connect_db_cloud_defers_connecting(cloud_env):
     """
     PythonAnywhere forks worker processes; a client that connected

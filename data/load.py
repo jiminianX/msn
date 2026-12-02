@@ -361,6 +361,63 @@ def create_venue(payload):
     return record
 
 
+def update_venue(venue_id, payload):
+    """
+    Replace one venue's record and return the stored result.
+
+    Full replacement, not a merge: PUT means the body is the new state
+    of the resource, so every field is required. That makes
+    `validated_venue()` exactly the right gate -- the same one POST
+    uses -- so a venue cannot be edited into a shape a create would
+    have refused. Without that, one PUT with a latitude of 200 would
+    break `/venues/nearest` and `/venues/by_capacity` for every
+    caller, which is the failure the create path already prevents.
+
+    The path id and the body's venue_id must agree. Renaming a venue
+    is a different operation: it needs a uniqueness check against the
+    new id, and silently letting the body win would make
+    `PUT /venues/MSG` able to overwrite an unrelated document.
+
+    An unknown id is reported, not created. A strict reading of HTTP
+    allows PUT to create, but POST already owns creation here along
+    with its 409-on-duplicate contract, and having two routes create
+    venues under different rules is worse than one that refuses.
+
+    Args:
+        venue_id (str): The id from the request path.
+        payload (dict): The replacement venue.
+
+    Returns:
+        dict | None: The stored record, or None when no venue has that
+            id. Reporting rather than raising leaves the status choice
+            with the endpoint, matching delete_venue().
+
+    Raises:
+        ValueError: If the payload is not a valid venue, or its
+            venue_id disagrees with the path.
+        dbc.DatabaseDown: If MongoDB is not reachable.
+    """
+    if not isinstance(venue_id, str) or not venue_id.strip():
+        raise ValueError('a venue id is required')
+    target = venue_id.strip().upper()
+    record = validated_venue(payload)
+    if record[VENUE_ID] != target:
+        raise ValueError(
+            f'venue_id in the body ({record[VENUE_ID]!r}) does not '
+            f'match the one in the path ({target!r})')
+    if not dbc.is_db_up():
+        raise dbc.DatabaseDown(
+            'MongoDB is not reachable; the venue was not updated.')
+    if not dbc.read_one(VENUES_COLLECTION, {VENUE_ID: target}):
+        return None
+    # $set rather than a whole-document replace. Every documented
+    # field is present and overwritten, and no document created
+    # through this API can carry an extra one, because
+    # validated_venue() refuses unknown fields.
+    dbc.update(VENUES_COLLECTION, {VENUE_ID: target}, dict(record))
+    return record
+
+
 def delete_venue(venue_id):
     """
     Remove one venue by its venue_id, case-insensitively.

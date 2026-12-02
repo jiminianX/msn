@@ -222,6 +222,13 @@ class StoredCollection:
         doc[dbc.MONGO_ID] = stored[dbc.MONGO_ID]
         return stored
 
+    def update_one(self, filt, update, upsert=False):
+        for doc in self._docs:
+            if all(doc.get(k) == v for k, v in filt.items()):
+                doc.update(update['$set'])
+                return StoredUpdateResult(1)
+        return StoredUpdateResult(0)
+
     def delete_one(self, filt):
         for index, doc in enumerate(self._docs):
             if all(doc.get(k) == v for k, v in filt.items()):
@@ -233,6 +240,12 @@ class StoredCollection:
 class StoredDeleteResult:
     def __init__(self, deleted_count):
         self.deleted_count = deleted_count
+
+
+class StoredUpdateResult:
+    def __init__(self, modified_count):
+        self.modified_count = modified_count
+        self.matched_count = modified_count
 
 
 class StoredDB:
@@ -598,6 +611,135 @@ def test_delete_clears_a_poisoned_document(mongo_venues):
     assert ld.delete_venue('YANKEE') is True
     assert nearest_venue(
         40.7, -74.0, list(ld.load_venues().values())) is not None
+
+
+# --- replacing a venue ------------------------------------------------
+
+MSG_REPLACEMENT = {
+    'venue_id': 'MSG',
+    'name': 'Madison Square Garden',
+    'city': 'New York',
+    'state_code': 'NY',
+    'country_code': 'US',
+    'capacity': 20000,
+    'opened_year': 1968,
+    'latitude': 40.7505,
+    'longitude': -73.9934,
+    'indoor': True,
+}
+
+
+def an_msg_replacement(**overrides):
+    """
+    A full MSG record, since PUT replaces rather than merges.
+
+    Built by copy-then-override rather than by passing keywords
+    through a_venue(), which would mean the same keyword twice.
+    None removes a field, as in a_venue().
+    """
+    payload = dict(MSG_REPLACEMENT)
+    for field, value in overrides.items():
+        if value is None:
+            payload.pop(field, None)
+        else:
+            payload[field] = value
+    return payload
+
+
+def test_update_venue_replaces_the_record(mongo_venues):
+    record = ld.update_venue('MSG', an_msg_replacement())
+    assert record['capacity'] == 20000
+    assert ld.load_venues()['MSG']['capacity'] == 20000
+
+
+def test_update_venue_is_a_replacement_not_an_insert(mongo_venues):
+    before = len(ld.load_venues())
+    ld.update_venue('MSG', an_msg_replacement(capacity=21000))
+    assert len(ld.load_venues()) == before
+
+
+def test_update_venue_is_case_insensitive(mongo_venues):
+    assert ld.update_venue('msg', an_msg_replacement()) is not None
+    assert ld.load_venues()['MSG']['capacity'] == 20000
+
+
+def test_update_venue_reports_an_unknown_id(mongo_venues):
+    assert ld.update_venue('NOPE', a_venue(venue_id='NOPE')) is None
+    assert 'NOPE' not in ld.load_venues()
+
+
+def test_update_venue_does_not_create(mongo_venues):
+    """
+    POST owns creation along with its 409-on-duplicate contract, so a
+    PUT to an unknown id must not quietly insert one.
+    """
+    before = len(ld.load_venues())
+    assert ld.update_venue('NOPE', a_venue(venue_id='NOPE')) is None
+    assert len(ld.load_venues()) == before
+
+
+def test_update_venue_rejects_a_body_id_that_disagrees(mongo_venues):
+    """
+    Letting the body win would make PUT /venues/MSG able to overwrite
+    an unrelated document.
+    """
+    with pytest.raises(ValueError) as err:
+        ld.update_venue('MSG', a_venue(venue_id='BARCLAYS'))
+    assert 'MSG' in str(err.value)
+    assert 'BARCLAYS' in str(err.value)
+    assert ld.load_venues()['MSG']['name'] == 'Madison Square Garden'
+
+
+@pytest.mark.parametrize('venue_id', [None, '', '   ', 17])
+def test_update_venue_requires_an_id(venue_id, mongo_venues):
+    with pytest.raises(ValueError):
+        ld.update_venue(venue_id, an_msg_replacement())
+
+
+def test_update_venue_refuses_a_partial_body(mongo_venues):
+    """
+    A replacement, so a partial body is refused rather than merged --
+    that is what PATCH would be for.
+    """
+    with pytest.raises(ValueError) as err:
+        ld.update_venue('MSG', an_msg_replacement(capacity=None))
+    assert 'capacity' in str(err.value)
+
+
+def test_update_venue_cannot_poison_the_collection(mongo_venues):
+    """
+    The same gate POST uses. An update must not be able to put the
+    collection into a state a create would have refused.
+    """
+    with pytest.raises(ValueError):
+        ld.update_venue('MSG', an_msg_replacement(latitude=200.0))
+    assert ld.load_venues()['MSG']['capacity'] == 19812
+
+
+def test_update_venue_raises_when_the_database_is_down(mongo_down):
+    with pytest.raises(dbc.DatabaseDown):
+        ld.update_venue('MSG', an_msg_replacement())
+
+
+def test_update_venue_does_not_mutate_the_payload(mongo_venues):
+    payload = an_msg_replacement(venue_id='msg')
+    ld.update_venue('MSG', payload)
+    assert payload['venue_id'] == 'msg'
+    assert dbc.MONGO_ID not in payload
+
+
+def test_update_venue_returns_a_record_without_a_mongo_id(mongo_venues):
+    record = ld.update_venue('MSG', an_msg_replacement())
+    assert dbc.MONGO_ID not in record
+
+
+def test_an_updated_venue_is_still_usable_by_the_geo_utilities(
+        mongo_venues):
+    from geo.nearest import nearest_venue
+    ld.update_venue('MSG', an_msg_replacement(capacity=25000))
+    venues = list(ld.load_venues().values())
+    assert nearest_venue(40.75, -73.99, venues)['venue'][
+        'venue_id'] == 'MSG'
 
 
 def test_load_teams_from_csv():

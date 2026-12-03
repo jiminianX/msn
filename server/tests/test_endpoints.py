@@ -1125,3 +1125,115 @@ def test_get_team_distance_unknown_team(team_id, other_team_id):
         f'{ep.TEAMS_EP}/{team_id}/distance/{other_team_id}'
     )
     assert resp.status_code == HTTPStatus.NOT_FOUND
+
+
+# --- PUT /venues/<venue_id> -----------------------------------------
+
+MSG_REPLACEMENT = {
+    'venue_id': 'MSG',
+    'name': 'Madison Square Garden',
+    'city': 'New York',
+    'state_code': 'NY',
+    'country_code': 'US',
+    'capacity': 20000,
+    'opened_year': 1968,
+    'latitude': 40.7505,
+    'longitude': -73.9934,
+    'indoor': True,
+}
+
+
+def a_replacement(**overrides):
+    payload = dict(MSG_REPLACEMENT)
+    for field, value in overrides.items():
+        if value is None:
+            payload.pop(field, None)
+        else:
+            payload[field] = value
+    return payload
+
+
+@pytest.fixture
+def updatable_venues(monkeypatch):
+    """
+    Replace venues in a dict instead of MongoDB.
+
+    Same reasoning as `venue_store` and `deletable_venues`: these
+    tests are about the endpoint's status mapping, while the
+    collection-level behaviour is covered against a fake client in
+    data/tests/test_load.py. The real `validated_venue` still runs, so
+    every 400 here comes from the validation a real request meets.
+    """
+    stored = dict(data_load.load_venues_from_csv())
+
+    def fake_update(venue_id, payload):
+        if not isinstance(venue_id, str) or not venue_id.strip():
+            raise ValueError('a venue id is required')
+        target = venue_id.strip().upper()
+        record = data_load.validated_venue(payload)
+        if record[data_load.VENUE_ID] != target:
+            raise ValueError(
+                f'venue_id in the body '
+                f'({record[data_load.VENUE_ID]!r}) does not match '
+                f'the one in the path ({target!r})')
+        if target not in stored:
+            return None
+        stored[target] = record
+        return record
+
+    monkeypatch.setattr(data_load, 'update_venue', fake_update)
+    monkeypatch.setattr(data_load, 'load_venues', lambda: stored)
+    return stored
+
+
+def test_put_venue_replaces_it(updatable_venues):
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=a_replacement())
+    assert resp.status_code == HTTPStatus.OK
+    venue = resp.get_json()[ep.VENUE_RESP]
+    assert venue['capacity'] == 20000
+    assert updatable_venues['MSG']['capacity'] == 20000
+
+
+def test_put_venue_changes_what_the_get_returns(updatable_venues):
+    before = TEST_CLIENT.get(f'{ep.VENUES_EP}/MSG')
+    assert before.get_json()[ep.VENUE_RESP]['capacity'] == 19812
+    TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG',
+                    json=a_replacement(capacity=21000))
+    after = TEST_CLIENT.get(f'{ep.VENUES_EP}/MSG')
+    assert after.get_json()[ep.VENUE_RESP]['capacity'] == 21000
+
+
+def test_put_unknown_venue_is_not_found(updatable_venues):
+    """
+    POST owns creation, so a PUT to an unknown id must not insert.
+    """
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/NOPE',
+                           json=a_replacement(venue_id='NOPE'))
+    assert resp.status_code == HTTPStatus.NOT_FOUND
+    assert 'NOPE' not in updatable_venues
+
+
+def test_put_venue_cannot_poison_the_read_endpoints(updatable_venues):
+    """
+    A venue with an out-of-range coordinate makes /venues/nearest and
+    /venues/by_capacity answer 400 to everyone. POST already cannot
+    produce one; neither may PUT.
+    """
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG',
+                           json=a_replacement(latitude=200.0))
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    nearest = TEST_CLIENT.get(ep.NEAREST_EP,
+                              query_string={'lat': '40.7',
+                                            'lon': '-74.0'})
+    assert nearest.status_code == HTTPStatus.OK
+    assert TEST_CLIENT.get(
+        ep.BY_CAPACITY_EP).status_code == HTTPStatus.OK
+
+
+def test_put_venue_is_unavailable_when_the_db_is_down(monkeypatch):
+    def raise_down(venue_id, payload):
+        raise dbc.DatabaseDown(
+            'MongoDB is not reachable; the venue was not updated.')
+    monkeypatch.setattr(data_load, 'update_venue', raise_down)
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=a_replacement())
+    assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE

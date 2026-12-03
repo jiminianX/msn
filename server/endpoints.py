@@ -464,6 +464,41 @@ class Venue(Resource):
             raise wz.NotFound(f'No venue found with id {venue_id!r}.')
         return {DELETED_RESP: venue_id.strip().upper()}
 
+    @api.response(HTTPStatus.OK.value, 'Venue updated')
+    @api.response(HTTPStatus.BAD_REQUEST.value,
+                  'Body is not a valid venue, or its venue_id does '
+                  'not match the path')
+    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
+    def put(self, venue_id):
+        """
+        Replace one venue in MongoDB with the JSON body.
+
+        A full replacement, so every field POST requires is required
+        here too, validated by the same rules -- an update cannot put
+        the collection into a state a create would have refused. The
+        body's `venue_id` must match the path; renaming is not what
+        this route does.
+
+        Lookup is case-insensitive. An unknown id returns 404 rather
+        than creating the venue, because POST owns creation and its
+        409-on-duplicate contract.
+
+        Returns 200 with the stored record, 400 for an invalid body or
+        a mismatched id, 404 for an unknown id, and 503 when MongoDB
+        is unreachable.
+        """
+        body = request.get_json(silent=True)
+        try:
+            venue = data_load.update_venue(venue_id, body)
+        except ValueError as err:
+            raise wz.BadRequest(f'Invalid venue: {err}.')
+        if venue is None:
+            raise wz.NotFound(f'No venue found with id {venue_id!r}.')
+        return {VENUE_RESP: venue}
+
 
 @api.route(NEAREST_EP)
 @api.doc(params={

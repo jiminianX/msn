@@ -1203,6 +1203,12 @@ def test_put_venue_changes_what_the_get_returns(updatable_venues):
     assert after.get_json()[ep.VENUE_RESP]['capacity'] == 21000
 
 
+def test_put_venue_does_not_change_the_count(updatable_venues):
+    TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=a_replacement())
+    listing = TEST_CLIENT.get(ep.VENUES_EP).get_json()[ep.VENUES_RESP]
+    assert len(listing) == 16
+
+
 def test_put_unknown_venue_is_not_found(updatable_venues):
     """
     POST owns creation, so a PUT to an unknown id must not insert.
@@ -1211,6 +1217,32 @@ def test_put_unknown_venue_is_not_found(updatable_venues):
                            json=a_replacement(venue_id='NOPE'))
     assert resp.status_code == HTTPStatus.NOT_FOUND
     assert 'NOPE' not in updatable_venues
+
+
+def test_put_venue_with_a_mismatched_body_id_is_a_bad_request(
+        updatable_venues):
+    """
+    Letting the body win would make PUT /venues/MSG able to overwrite
+    an unrelated document, so the two ids must agree.
+    """
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG',
+                           json=a_replacement(venue_id='BARCLAYS'))
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    body = resp.get_data(as_text=True)
+    assert 'MSG' in body and 'BARCLAYS' in body
+    assert updatable_venues['MSG']['capacity'] == 19812
+
+
+def test_put_venue_with_a_partial_body_is_a_bad_request(
+        updatable_venues):
+    """
+    A replacement needs every field; merging a partial body is what a
+    PATCH route would do.
+    """
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG',
+                           json=a_replacement(capacity=None))
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    assert 'capacity' in resp.get_data(as_text=True)
 
 
 def test_put_venue_cannot_poison_the_read_endpoints(updatable_venues):
@@ -1237,3 +1269,25 @@ def test_put_venue_is_unavailable_when_the_db_is_down(monkeypatch):
     monkeypatch.setattr(data_load, 'update_venue', raise_down)
     resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=a_replacement())
     assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+@pytest.mark.parametrize('body', [None, 'a string', 42, ['a', 'list']])
+def test_put_venue_with_a_non_object_body_is_a_bad_request(
+        body, updatable_venues):
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=body)
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_put_venue_with_no_body_is_a_bad_request(updatable_venues):
+    resp = TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG')
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_every_venue_write_is_wrapped_for_unavailability():
+    """
+    An unwrapped write answers 500 instead of 503 when Mongo is gone,
+    and no other test would catch it.
+    """
+    assert hasattr(ep.Venues.post, '__wrapped__')
+    assert hasattr(ep.Venue.put, '__wrapped__')
+    assert hasattr(ep.Venue.delete, '__wrapped__')

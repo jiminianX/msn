@@ -212,9 +212,13 @@ class Leagues(Resource):
     Return the sports leagues supported by the directory.
     """
     @api.response(HTTPStatus.OK.value, 'Success')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
     def get(self):
         """
-        Return league information loaded from the CSV file.
+        Return every league from the leagues collection, keyed on
+        code. Returns 503 when MongoDB is not reachable.
         """
         leagues = data_load.load_leagues()
         return {LEAGUES_RESP: leagues}
@@ -253,11 +257,15 @@ class League(Resource):
     """
     @api.response(HTTPStatus.OK.value, 'Success')
     @api.response(HTTPStatus.NOT_FOUND.value, 'League not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
     def get(self, code):
         """
         Return a single league by its code.
 
-        Lookup is case-insensitive; unknown codes return 404.
+        Lookup is case-insensitive; unknown codes return 404, and an
+        unreachable MongoDB returns 503.
         """
         league = data_load.get_league(code)
         if league is None:

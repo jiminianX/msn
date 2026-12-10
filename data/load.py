@@ -21,6 +21,7 @@ TEAMS_CSV = os.path.join(DATA_DIR, 'teams.csv')
 VENUES_COLLECTION = 'venues'
 TEAMS_COLLECTION = 'teams'
 COUNTRIES_COLLECTION = 'countries'
+LEAGUES_COLLECTION = 'leagues'
 
 CODE = 'code'
 VENUE_ID = 'venue_id'
@@ -126,11 +127,49 @@ def load_countries():
     return load_reference(COUNTRIES_COLLECTION, CODE, 'country')
 
 
+def typed_league(row):
+    """
+    Return a copy of a league row with founded_year as an int.
+
+    Until this existed, `load_leagues()` returned raw CSV rows, so the
+    seeder wrote `founded_year` as the string '1946' and `/leagues`
+    served it as text. Any client sorting or comparing leagues by year
+    compared strings -- the same defect venue capacity had before it
+    was typed.
+
+    Raises:
+        ValueError: If founded_year is not a whole number.
+    """
+    league = dict(row)
+    try:
+        league[FOUNDED_YEAR] = int(league[FOUNDED_YEAR])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(
+            f'League {league.get(CODE)!r} has an invalid '
+            f'{FOUNDED_YEAR}: {league.get(FOUNDED_YEAR)!r}')
+    return league
+
+
+def load_leagues_from_csv():
+    """
+    Return every league from the CSV, keyed on its code.
+
+    The seed source for the leagues collection, with founded_year
+    converted so the stored documents hold a number.
+    """
+    return load_reference_from_csv(LEAGUES_CSV, CODE, typed_league)
+
+
 def load_leagues():
     """
-    Return every league as a dict keyed on its code.
+    Return every league from the leagues collection, keyed on code.
+
+    Reads MongoDB, not the CSV, on the same terms as load_countries().
+
+    Raises:
+        dbc.DatabaseDown: when MongoDB is not reachable.
     """
-    return {row[CODE]: row for row in load_csv(LEAGUES_CSV)}
+    return load_reference(LEAGUES_COLLECTION, CODE, 'league')
 
 
 def typed_team(row):

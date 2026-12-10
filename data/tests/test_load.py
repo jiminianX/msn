@@ -11,11 +11,28 @@ def test_load_countries_from_csv():
     assert countries['CA']['name'] == 'Canada'
 
 
-def test_load_leagues():
-    leagues = ld.load_leagues()
+def test_load_leagues_from_csv():
+    leagues = ld.load_leagues_from_csv()
     assert 'NBA' in leagues
     assert 'MLS' in leagues
     assert leagues['MLS']['sport'] == 'Soccer'
+
+
+def test_load_leagues_from_csv_types_the_founded_year():
+    """
+    Until this conversion existed, the seeder wrote founded_year as
+    '1946' and /leagues served it as text, so comparing leagues by
+    year compared strings.
+    """
+    for code, league in ld.load_leagues_from_csv().items():
+        assert isinstance(league[ld.FOUNDED_YEAR], int), code
+    assert ld.load_leagues_from_csv()['NBA'][ld.FOUNDED_YEAR] == 1946
+
+
+def test_typed_league_rejects_a_bad_year():
+    with pytest.raises(ValueError) as err:
+        ld.typed_league({'code': 'BAD', 'founded_year': 'soon'})
+    assert 'BAD' in str(err.value)
 
 
 def test_load_csv_missing_file():
@@ -34,13 +51,13 @@ def test_get_country_not_found(mongo_countries):
     assert ld.get_country(None) is None
 
 
-def test_get_league():
+def test_get_league(mongo_leagues):
     league = ld.get_league('nba')
     assert league['sport'] == 'Basketball'
     assert ld.get_league('NBA') == league
 
 
-def test_get_league_not_found():
+def test_get_league_not_found(mongo_leagues):
     assert ld.get_league('XFL') is None
     assert ld.get_league(None) is None
 
@@ -316,6 +333,17 @@ def mongo_countries(monkeypatch):
     return install_store(monkeypatch, {
         ld.COUNTRIES_COLLECTION: as_documents(
             ld.load_countries_from_csv().values()),
+    })
+
+
+@pytest.fixture
+def mongo_leagues(monkeypatch):
+    """
+    Same, for the leagues collection.
+    """
+    return install_store(monkeypatch, {
+        ld.LEAGUES_COLLECTION: as_documents(
+            ld.load_leagues_from_csv().values()),
     })
 
 
@@ -767,7 +795,7 @@ def test_load_teams_from_csv_types():
 
 
 def test_every_team_links_to_a_known_league_and_venue():
-    leagues = ld.load_leagues()
+    leagues = ld.load_leagues_from_csv()
     venues = ld.load_venues_from_csv()
     for team_id, team in ld.load_teams_from_csv().items():
         assert team['league_code'] in leagues, team_id
@@ -897,6 +925,55 @@ def test_the_country_csv_loader_works_with_the_database_down(mongo_down):
     `make seed` could never populate an empty database.
     """
     assert len(ld.load_countries_from_csv()) == 2
+
+
+def test_load_leagues_reads_the_collection(mongo_leagues):
+    leagues = ld.load_leagues()
+    assert set(leagues) == {'NBA', 'MLS'}
+    assert leagues['NBA']['sport'] == 'Basketball'
+
+
+def test_load_leagues_keeps_the_founded_year_an_int(mongo_leagues):
+    """
+    typed_league converts on the way in, so the stored documents hold
+    integers and the read path must not turn them back into text.
+    """
+    for code, league in ld.load_leagues().items():
+        assert isinstance(league[ld.FOUNDED_YEAR], int), code
+
+
+def test_load_leagues_strips_the_mongo_id(mongo_leagues):
+    for league in ld.load_leagues().values():
+        assert dbc.MONGO_ID not in league
+
+
+def test_load_leagues_is_not_destructive(mongo_leagues):
+    assert ld.load_leagues() == ld.load_leagues()
+
+
+def test_load_leagues_raises_when_the_database_is_down(mongo_down):
+    with pytest.raises(dbc.DatabaseDown) as err:
+        ld.load_leagues()
+    assert 'not reachable' in str(err.value)
+
+
+def test_get_league_raises_when_the_database_is_down(mongo_down):
+    with pytest.raises(dbc.DatabaseDown):
+        ld.get_league('NBA')
+
+
+def test_the_league_csv_loader_works_with_the_database_down(mongo_down):
+    assert len(ld.load_leagues_from_csv()) == 2
+
+
+def test_countries_and_leagues_are_separate_collections(mongo_leagues):
+    """
+    Both are keyed on `code`, so naming the wrong collection would
+    still return a plausible-looking dict. Only leagues is seeded
+    here, so countries must read empty rather than echoing it.
+    """
+    assert set(ld.load_leagues()) == {'NBA', 'MLS'}
+    assert ld.load_countries() == {}
 
 
 def test_teams_and_venues_are_separate_collections(mongo_teams):

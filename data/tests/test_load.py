@@ -909,6 +909,62 @@ def test_merged_venue_rejects_an_incomplete_stored_record():
     assert 'PUT' in str(err.value)
 
 
+def test_patch_venue_stores_the_change(mongo_venues):
+    record = ld.patch_venue('MSG', {'capacity': 21000})
+    assert record['capacity'] == 21000
+    assert ld.load_venues()['MSG']['capacity'] == 21000
+    assert ld.load_venues()['MSG']['name'] == 'Madison Square Garden'
+
+
+def test_patch_venue_is_case_insensitive(mongo_venues):
+    assert ld.patch_venue('msg', {'capacity': 21000}) is not None
+
+
+def test_patch_venue_does_not_change_the_count(mongo_venues):
+    before = len(ld.load_venues())
+    ld.patch_venue('MSG', {'capacity': 21000})
+    assert len(ld.load_venues()) == before
+
+
+def test_patch_venue_reports_an_unknown_id(mongo_venues):
+    assert ld.patch_venue('NOPE', {'capacity': 21000}) is None
+
+
+def test_patch_venue_does_not_create(mongo_venues):
+    before = len(ld.load_venues())
+    ld.patch_venue('NOPE', {'capacity': 21000})
+    assert len(ld.load_venues()) == before
+
+
+@pytest.mark.parametrize('venue_id', [None, '', '   ', 17])
+def test_patch_venue_requires_an_id(venue_id, mongo_venues):
+    with pytest.raises(ValueError):
+        ld.patch_venue(venue_id, {'capacity': 21000})
+
+
+def test_patch_venue_raises_when_the_database_is_down(mongo_down):
+    with pytest.raises(dbc.DatabaseDown):
+        ld.patch_venue('MSG', {'capacity': 21000})
+
+
+def test_a_malformed_patch_is_reported_even_when_the_db_is_down(
+        mongo_down):
+    """
+    The shape check runs before the connection check, so a client
+    with a misspelled field is told so rather than being sent away to
+    retry a request that can never work.
+    """
+    with pytest.raises(ValueError) as err:
+        ld.patch_venue('MSG', {'capcity': 21000})
+    assert 'capcity' in str(err.value)
+
+
+def test_nothing_is_stored_when_a_patch_fails_validation(mongo_venues):
+    with pytest.raises(ValueError):
+        ld.patch_venue('MSG', {'latitude': 200.0})
+    assert ld.load_venues()['MSG']['latitude'] == 40.7505
+
+
 def test_load_teams_from_csv():
     teams = ld.load_teams_from_csv()
     assert len(teams) == 16

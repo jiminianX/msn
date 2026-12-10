@@ -574,6 +574,47 @@ def merged_venue(existing, payload):
     return record
 
 
+def patch_venue(venue_id, payload):
+    """
+    Apply a partial update and return the stored record.
+
+    Only the fields in `payload` change; everything else keeps its
+    stored value. For a full replacement use `update_venue()`.
+
+    The patch's shape is checked before the database is touched, so a
+    misspelled field name is reported as such even when MongoDB is
+    unreachable -- otherwise the client gets a 503 and retries a
+    request that can never succeed. Whether the merged result is
+    valid cannot be known without the stored record, so that check
+    necessarily comes after the read.
+
+    Args:
+        venue_id (str): The id from the request path.
+        payload (dict): The fields to change.
+
+    Returns:
+        dict | None: The stored record, or None when no venue has
+            that id, matching update_venue() and delete_venue().
+
+    Raises:
+        ValueError: If the id is missing, or the patch cannot apply.
+        dbc.DatabaseDown: If MongoDB is not reachable.
+    """
+    if not isinstance(venue_id, str) or not venue_id.strip():
+        raise ValueError('a venue id is required')
+    target = venue_id.strip().upper()
+    check_patch_shape(payload)
+    if not dbc.is_db_up():
+        raise dbc.DatabaseDown(
+            'MongoDB is not reachable; the venue was not updated.')
+    existing = dbc.read_one(VENUES_COLLECTION, {VENUE_ID: target})
+    if not existing:
+        return None
+    record = merged_venue(existing, payload)
+    dbc.update(VENUES_COLLECTION, {VENUE_ID: target}, dict(record))
+    return record
+
+
 def delete_venue(venue_id):
     """
     Remove one venue by its venue_id, case-insensitively.

@@ -1384,3 +1384,79 @@ def test_patch_venue_is_unavailable_when_the_db_is_down(monkeypatch):
     resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
                              json={'capacity': 21000})
     assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+# --- PATCH edge cases -----------------------------------------------
+
+
+def test_patch_venue_with_an_empty_body_is_a_bad_request(
+        patchable_venues):
+    """
+    A patch that changes nothing is a client bug. Answering 200 would
+    hide it.
+    """
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG', json={})
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    assert 'at least one field' in resp.get_data(as_text=True)
+
+
+def test_patch_venue_with_an_unknown_field_is_a_bad_request(
+        patchable_venues):
+    """
+    A misspelled field must fail rather than being dropped, or the
+    response looks like the change was applied.
+    """
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'capcity': 21000})
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    assert 'capcity' in resp.get_data(as_text=True)
+    assert patchable_venues['MSG']['capacity'] == 19812
+
+
+def test_patch_venue_cannot_rename(patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'venue_id': 'BARCLAYS'})
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    body = resp.get_data(as_text=True)
+    assert 'MSG' in body and 'BARCLAYS' in body
+
+
+def test_patch_venue_accepts_its_own_id_restated(patchable_venues):
+    """
+    Only a different id is refused; restating the one being patched
+    is harmless and some clients send the whole key.
+    """
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'venue_id': 'msg',
+                                   'capacity': 21000})
+    assert resp.status_code == HTTPStatus.OK
+    assert resp.get_json()[ep.VENUE_RESP]['capacity'] == 21000
+
+
+@pytest.mark.parametrize('body', [None, 'a string', 42, ['a', 'list']])
+def test_patch_venue_with_a_non_object_body_is_a_bad_request(
+        body, patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG', json=body)
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_patch_venue_with_no_body_is_a_bad_request(patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG')
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+
+
+def test_patch_venue_does_not_change_the_count(patchable_venues):
+    TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG', json={'capacity': 21000})
+    listing = TEST_CLIENT.get(ep.VENUES_EP).get_json()[ep.VENUES_RESP]
+    assert len(listing) == 16
+
+
+def test_patch_venue_can_change_several_fields_at_once(
+        patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'capacity': 21000,
+                                   'indoor': False})
+    assert resp.status_code == HTTPStatus.OK
+    venue = resp.get_json()[ep.VENUE_RESP]
+    assert venue['capacity'] == 21000
+    assert venue['indoor'] is False

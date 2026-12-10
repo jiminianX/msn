@@ -506,6 +506,74 @@ def update_venue(venue_id, payload):
     return record
 
 
+def check_patch_shape(payload):
+    """
+    Reject a patch that cannot apply whatever the stored record says.
+
+    Kept separate so `patch_venue()` can answer before it touches the
+    database. Otherwise a client with a misspelled field name would
+    get a 503 when MongoDB is down and retry a request that can never
+    succeed, however long it waits.
+
+    Raises:
+        ValueError: If the patch is not an object, is empty, or names
+            a field a venue does not have.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError('a patch must be a JSON object')
+    if not payload:
+        raise ValueError('a patch must change at least one field')
+    unknown = sorted(set(payload) - set(VENUE_FIELDS))
+    if unknown:
+        raise ValueError(f'unknown field(s): {", ".join(unknown)}')
+
+
+def merged_venue(existing, payload):
+    """
+    Return the validated replacement for a partial update.
+
+    Pure -- no database, no HTTP. Given the stored record and the
+    fields a client wants changed, produce the full record to store.
+
+    The merged result goes through `validated_venue()`, the same gate
+    POST and PUT use, so a patch cannot produce a document a create
+    would have refused: `{"latitude": 200}` merges, fails validation,
+    and the caller never writes. A separate partial validator would be
+    a second set of rules to drift out of step with the first, and the
+    one that drifts is the one that lets a bad document through.
+
+    The merge is rebuilt from VENUE_FIELDS rather than copied from
+    `existing`, because a document read back from MongoDB carries its
+    `_id` and `validated_venue()` refuses unknown fields.
+
+    Args:
+        existing (dict): The stored record.
+        payload (dict): The fields to change.
+
+    Returns:
+        dict: The full record to store.
+
+    Raises:
+        ValueError: If the patch is unusable, the stored record is
+            missing documented fields, the merged result is not a
+            valid venue, or the patch tries to change venue_id.
+    """
+    check_patch_shape(payload)
+    missing = [field for field in VENUE_FIELDS if field not in existing]
+    if missing:
+        raise ValueError(
+            f'the stored venue is missing {", ".join(missing)}; '
+            f'replace it with PUT rather than patching it')
+    merged = {field: existing[field] for field in VENUE_FIELDS}
+    merged.update(payload)
+    record = validated_venue(merged)
+    if record[VENUE_ID] != existing[VENUE_ID]:
+        raise ValueError(
+            f'venue_id cannot be changed by a patch '
+            f'({existing[VENUE_ID]!r} to {record[VENUE_ID]!r})')
+    return record
+
+
 def delete_venue(venue_id):
     """
     Remove one venue by its venue_id, case-insensitively.

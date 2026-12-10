@@ -781,6 +781,134 @@ def test_an_updated_venue_is_still_usable_by_the_geo_utilities(
         'venue_id'] == 'MSG'
 
 
+# --- patching a venue -------------------------------------------------
+#
+# merged_venue() is pure, so these need no store at all. A stored
+# record carries its _id, which is why STORED has one.
+
+STORED = dict(MSG_REPLACEMENT, **{dbc.MONGO_ID: '1'})
+
+
+@pytest.mark.parametrize('payload', [
+    None, 'a string', 42, ['a', 'list'],
+])
+def test_check_patch_shape_rejects_a_non_object(payload):
+    with pytest.raises(ValueError):
+        ld.check_patch_shape(payload)
+
+
+def test_check_patch_shape_rejects_an_empty_patch():
+    """
+    A patch that changes nothing is a client bug. Answering as though
+    it worked would hide it.
+    """
+    with pytest.raises(ValueError) as err:
+        ld.check_patch_shape({})
+    assert 'at least one field' in str(err.value)
+
+
+def test_check_patch_shape_rejects_unknown_fields():
+    with pytest.raises(ValueError) as err:
+        ld.check_patch_shape({'capcity': 21000})
+    assert 'capcity' in str(err.value)
+
+
+def test_merged_venue_changes_only_what_was_given():
+    record = ld.merged_venue(STORED, {'capacity': 21000})
+    assert record['capacity'] == 21000
+    for field in ld.VENUE_FIELDS:
+        if field != 'capacity':
+            assert record[field] == STORED[field], field
+
+
+def test_merged_venue_drops_the_mongo_id():
+    """
+    A document read back from Mongo carries _id, and
+    validated_venue() refuses unknown fields -- so the merge rebuilds
+    from VENUE_FIELDS rather than copying the stored record.
+    """
+    record = ld.merged_venue(STORED, {'capacity': 21000})
+    assert dbc.MONGO_ID not in record
+    assert set(record) == set(ld.VENUE_FIELDS)
+
+
+def test_merged_venue_does_not_mutate_its_inputs():
+    payload = {'capacity': 21000}
+    before = dict(STORED)
+    ld.merged_venue(STORED, payload)
+    assert STORED == before
+    assert payload == {'capacity': 21000}
+
+
+def test_merged_venue_can_change_several_fields_at_once():
+    record = ld.merged_venue(STORED, {'capacity': 21000,
+                                      'indoor': False})
+    assert record['capacity'] == 21000
+    assert record['indoor'] is False
+    assert record['name'] == STORED['name']
+
+
+def test_merged_venue_applies_the_same_validation_as_a_create():
+    """
+    The whole point of merge-then-validate: a patch cannot produce a
+    document a POST would have refused.
+    """
+    with pytest.raises(ValueError):
+        ld.merged_venue(STORED, {'latitude': 200.0})
+
+
+@pytest.mark.parametrize('field,bad_value', [
+    ('latitude', 200.0),
+    ('longitude', 181),
+    ('capacity', -5),
+    ('opened_year', 1200),
+    ('indoor', 'maybe'),
+    ('name', '   '),
+])
+def test_merged_venue_rejects_bad_values(field, bad_value):
+    with pytest.raises(ValueError):
+        ld.merged_venue(STORED, {field: bad_value})
+
+
+def test_merged_venue_converts_text_values():
+    """
+    JSON can carry a number as a string; validated_venue coerces it,
+    so a patch gets the same treatment a create does.
+    """
+    record = ld.merged_venue(STORED, {'capacity': '21000'})
+    assert record['capacity'] == 21000
+
+
+def test_merged_venue_refuses_to_rename():
+    with pytest.raises(ValueError) as err:
+        ld.merged_venue(STORED, {'venue_id': 'BARCLAYS'})
+    assert 'MSG' in str(err.value)
+    assert 'BARCLAYS' in str(err.value)
+
+
+def test_merged_venue_allows_the_same_id_restated():
+    """
+    Restating the id a patch is aimed at is harmless, so only a
+    different one is refused.
+    """
+    record = ld.merged_venue(STORED, {'venue_id': 'msg',
+                                      'capacity': 21000})
+    assert record['venue_id'] == 'MSG'
+    assert record['capacity'] == 21000
+
+
+def test_merged_venue_rejects_an_incomplete_stored_record():
+    """
+    A hand-inserted document missing documented fields cannot be
+    patched into a valid one, and the error should say what to do.
+    """
+    incomplete = {k: v for k, v in STORED.items() if k != 'capacity'}
+    with pytest.raises(ValueError) as err:
+        ld.merged_venue(incomplete, {'indoor': False})
+    assert 'capacity' in str(err.value)
+    assert 'PUT' in str(err.value)
+
+
 def test_load_teams_from_csv():
     teams = ld.load_teams_from_csv()
     assert len(teams) == 16

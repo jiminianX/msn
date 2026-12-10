@@ -53,3 +53,5 @@ def database_available(monkeypatch):
                         data_load.load_venues_from_csv)
     monkeypatch.setattr(data_load, 'load_teams',
                         data_load.load_teams_from_csv)
+    monkeypatch.setattr(data_load, 'load_countries',
+                        data_load.load_countries_from_csv)

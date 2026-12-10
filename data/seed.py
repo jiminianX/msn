@@ -73,7 +73,7 @@ def seed_all():
     """
     sources = {
         VENUES_COLLECTION: ld.load_venues_from_csv(),
-        COUNTRIES_COLLECTION: ld.load_countries(),
+        COUNTRIES_COLLECTION: ld.load_countries_from_csv(),
         LEAGUES_COLLECTION: ld.load_leagues(),
         TEAMS_COLLECTION: ld.load_teams_from_csv(),
     }

@@ -20,6 +20,7 @@ TEAMS_CSV = os.path.join(DATA_DIR, 'teams.csv')
 
 VENUES_COLLECTION = 'venues'
 TEAMS_COLLECTION = 'teams'
+COUNTRIES_COLLECTION = 'countries'
 
 CODE = 'code'
 VENUE_ID = 'venue_id'
@@ -70,11 +71,59 @@ def load_csv(file_path):
         return list(csv.DictReader(csvfile))
 
 
+def load_reference_from_csv(csv_path, key, convert=None):
+    """
+    Return a reference CSV's rows as a dict keyed on `key`.
+
+    `convert` is applied per row when the collection has non-text
+    fields. Shared by countries and leagues, which differ only in the
+    file, and in leagues needing its founded_year converted.
+    """
+    rows = load_csv(csv_path)
+    if convert is not None:
+        rows = [convert(row) for row in rows]
+    return {row[key]: row for row in rows}
+
+
+def load_reference(collection, key, what):
+    """
+    Return a reference collection from MongoDB, keyed on `key`.
+
+    `what` names the data in the error, so a 503 says which endpoint
+    could not be served.
+
+    Raises:
+        dbc.DatabaseDown: when MongoDB is not reachable.
+    """
+    if not dbc.is_db_up():
+        raise dbc.DatabaseDown(
+            f'MongoDB is not reachable; {what} data is unavailable.')
+    return dbc.read_dict(collection, key)
+
+
+def load_countries_from_csv():
+    """
+    Return every country from the CSV, keyed on its code.
+
+    The seed source for the countries collection. Every field is
+    text, so no conversion is needed.
+    """
+    return load_reference_from_csv(COUNTRIES_CSV, CODE)
+
+
 def load_countries():
     """
-    Return every country as a dict keyed on its two-letter code.
+    Return every country from the countries collection, keyed on code.
+
+    Reads MongoDB, not the CSV. The CSV stays the seed source in
+    version control; run `make seed` on a fresh checkout. No silent
+    fallback, for the same reason load_venues() has none: it would
+    make a working database and a broken one give identical answers.
+
+    Raises:
+        dbc.DatabaseDown: when MongoDB is not reachable.
     """
-    return {row[CODE]: row for row in load_csv(COUNTRIES_CSV)}
+    return load_reference(COUNTRIES_COLLECTION, CODE, 'country')
 
 
 def load_leagues():

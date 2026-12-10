@@ -194,9 +194,13 @@ class Countries(Resource):
     Return the countries supported by the sports venue directory.
     """
     @api.response(HTTPStatus.OK.value, 'Success')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
     def get(self):
         """
-        Return country information loaded from the CSV file.
+        Return every country from the countries collection, keyed on
+        code. Returns 503 when MongoDB is not reachable.
         """
         countries = data_load.load_countries()
         return {COUNTRIES_RESP: countries}
@@ -225,11 +229,15 @@ class Country(Resource):
     """
     @api.response(HTTPStatus.OK.value, 'Success')
     @api.response(HTTPStatus.NOT_FOUND.value, 'Country not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
     def get(self, code):
         """
         Return a single country by its two-letter code.
 
-        Lookup is case-insensitive; unknown codes return 404.
+        Lookup is case-insensitive; unknown codes return 404, and an
+        unreachable MongoDB returns 503.
         """
         country = data_load.get_country(code)
         if country is None:

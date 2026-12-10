@@ -4,8 +4,8 @@ import data.db_connect as dbc
 import data.load as ld
 
 
-def test_load_countries():
-    countries = ld.load_countries()
+def test_load_countries_from_csv():
+    countries = ld.load_countries_from_csv()
     assert 'US' in countries
     assert 'CA' in countries
     assert countries['CA']['name'] == 'Canada'
@@ -23,13 +23,13 @@ def test_load_csv_missing_file():
         ld.load_csv('no/such/file.csv')
 
 
-def test_get_country():
+def test_get_country(mongo_countries):
     country = ld.get_country('us')
     assert country['name'] == 'United States'
     assert ld.get_country('US') == country
 
 
-def test_get_country_not_found():
+def test_get_country_not_found(mongo_countries):
     assert ld.get_country('ZZ') is None
     assert ld.get_country(None) is None
 
@@ -305,6 +305,17 @@ def mongo_teams(monkeypatch):
     return install_store(monkeypatch, {
         ld.TEAMS_COLLECTION: as_documents(
             ld.load_teams_from_csv().values()),
+    })
+
+
+@pytest.fixture
+def mongo_countries(monkeypatch):
+    """
+    Same, for the countries collection.
+    """
+    return install_store(monkeypatch, {
+        ld.COUNTRIES_COLLECTION: as_documents(
+            ld.load_countries_from_csv().values()),
     })
 
 
@@ -843,6 +854,49 @@ def test_the_team_csv_loader_works_with_the_database_down(mongo_down):
     `make seed` could never populate an empty database.
     """
     assert len(ld.load_teams_from_csv()) == 16
+
+
+def test_load_countries_reads_the_collection(mongo_countries):
+    countries = ld.load_countries()
+    assert set(countries) == {'US', 'CA'}
+    assert countries['US']['name'] == 'United States'
+
+
+def test_load_countries_strips_the_mongo_id(mongo_countries):
+    """
+    _id is an ObjectId in a real database and is not JSON
+    serializable, so it must not reach the API response.
+    """
+    for country in ld.load_countries().values():
+        assert dbc.MONGO_ID not in country
+
+
+def test_load_countries_is_not_destructive(mongo_countries):
+    assert ld.load_countries() == ld.load_countries()
+
+
+def test_load_countries_raises_when_the_database_is_down(mongo_down):
+    with pytest.raises(dbc.DatabaseDown) as err:
+        ld.load_countries()
+    assert 'not reachable' in str(err.value)
+
+
+def test_get_country_raises_when_the_database_is_down(mongo_down):
+    """
+    get_country() resolves load_countries through the module
+    namespace, so it inherits the failure rather than returning None
+    -- which would be indistinguishable from 'no such code'.
+    """
+    with pytest.raises(dbc.DatabaseDown):
+        ld.get_country('US')
+
+
+def test_the_country_csv_loader_works_with_the_database_down(mongo_down):
+    """
+    The CSV path is the seed source and must not need Mongo, or
+    `make seed` could never populate an empty database.
+    """
+    assert len(ld.load_countries_from_csv()) == 2
 
 
 def test_teams_and_venues_are_separate_collections(mongo_teams):

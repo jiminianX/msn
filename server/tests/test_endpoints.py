@@ -1290,4 +1290,97 @@ def test_every_venue_write_is_wrapped_for_unavailability():
     """
     assert hasattr(ep.Venues.post, '__wrapped__')
     assert hasattr(ep.Venue.put, '__wrapped__')
+    assert hasattr(ep.Venue.patch, '__wrapped__')
     assert hasattr(ep.Venue.delete, '__wrapped__')
+
+
+# --- PATCH /venues/<venue_id> ---------------------------------------
+
+
+@pytest.fixture
+def patchable_venues(monkeypatch):
+    """
+    Patch venues in a dict instead of MongoDB.
+
+    The real `check_patch_shape` and `merged_venue` still run, so
+    every 400 in these tests comes from the validation a real request
+    meets. The collection-level behaviour is covered against a fake
+    client in data/tests/test_load.py.
+    """
+    stored = dict(data_load.load_venues_from_csv())
+
+    def fake_patch(venue_id, payload):
+        if not isinstance(venue_id, str) or not venue_id.strip():
+            raise ValueError('a venue id is required')
+        target = venue_id.strip().upper()
+        data_load.check_patch_shape(payload)
+        if target not in stored:
+            return None
+        record = data_load.merged_venue(stored[target], payload)
+        stored[target] = record
+        return record
+
+    monkeypatch.setattr(data_load, 'patch_venue', fake_patch)
+    monkeypatch.setattr(data_load, 'load_venues', lambda: stored)
+    return stored
+
+
+def test_patch_venue_changes_one_field(patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'capacity': 21000})
+    assert resp.status_code == HTTPStatus.OK
+    venue = resp.get_json()[ep.VENUE_RESP]
+    assert venue['capacity'] == 21000
+    assert venue['name'] == 'Madison Square Garden'
+
+
+def test_patch_venue_returns_the_whole_record(patchable_venues):
+    """
+    A patch client usually wants the merged result, so the response
+    carries every field rather than only what changed.
+    """
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'capacity': 21000})
+    venue = resp.get_json()[ep.VENUE_RESP]
+    assert set(venue) == set(data_load.VENUE_FIELDS)
+
+
+def test_patch_venue_changes_what_the_get_returns(patchable_venues):
+    before = TEST_CLIENT.get(f'{ep.VENUES_EP}/MSG')
+    assert before.get_json()[ep.VENUE_RESP]['capacity'] == 19812
+    TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG', json={'capacity': 21000})
+    after = TEST_CLIENT.get(f'{ep.VENUES_EP}/MSG')
+    assert after.get_json()[ep.VENUE_RESP]['capacity'] == 21000
+
+
+def test_patch_unknown_venue_is_not_found(patchable_venues):
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/NOPE',
+                             json={'capacity': 21000})
+    assert resp.status_code == HTTPStatus.NOT_FOUND
+    assert 'NOPE' not in patchable_venues
+
+
+def test_patch_venue_cannot_poison_the_read_endpoints(patchable_venues):
+    """
+    The merged result goes through the same gate a create uses, so a
+    patch cannot leave a document that breaks /venues/nearest.
+    """
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'latitude': 200.0})
+    assert resp.status_code == HTTPStatus.BAD_REQUEST
+    nearest = TEST_CLIENT.get(ep.NEAREST_EP,
+                              query_string={'lat': '40.7',
+                                            'lon': '-74.0'})
+    assert nearest.status_code == HTTPStatus.OK
+    assert TEST_CLIENT.get(
+        ep.BY_CAPACITY_EP).status_code == HTTPStatus.OK
+
+
+def test_patch_venue_is_unavailable_when_the_db_is_down(monkeypatch):
+    def raise_down(venue_id, payload):
+        raise dbc.DatabaseDown(
+            'MongoDB is not reachable; the venue was not updated.')
+    monkeypatch.setattr(data_load, 'patch_venue', raise_down)
+    resp = TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG',
+                             json={'capacity': 21000})
+    assert resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE

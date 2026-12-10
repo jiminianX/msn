@@ -515,6 +515,41 @@ class Venue(Resource):
             raise wz.NotFound(f'No venue found with id {venue_id!r}.')
         return {VENUE_RESP: venue}
 
+    @api.response(HTTPStatus.OK.value, 'Venue updated')
+    @api.response(HTTPStatus.BAD_REQUEST.value,
+                  'The patch is unusable, or the merged venue would '
+                  'not be valid')
+    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
+    def patch(self, venue_id):
+        """
+        Change some of one venue's fields in MongoDB.
+
+        Send only the fields you want changed; the rest keep their
+        stored values. Use PUT to replace a venue outright.
+
+        The merged result is validated by the same rules a create
+        uses, so a patch cannot leave the collection in a state POST
+        would have refused. An empty patch is a 400 rather than a
+        silent success, and `venue_id` cannot be changed -- renaming
+        needs a uniqueness check against the new id and is not what
+        this route does.
+
+        Returns 200 with the full stored record, 400 for an unusable
+        patch, 404 for an unknown id, and 503 when MongoDB is
+        unreachable.
+        """
+        body = request.get_json(silent=True)
+        try:
+            venue = data_load.patch_venue(venue_id, body)
+        except ValueError as err:
+            raise wz.BadRequest(f'Invalid patch: {err}.')
+        if venue is None:
+            raise wz.NotFound(f'No venue found with id {venue_id!r}.')
+        return {VENUE_RESP: venue}
+
 
 @api.route(NEAREST_EP)
 @api.doc(params={

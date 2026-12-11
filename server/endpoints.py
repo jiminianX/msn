@@ -18,6 +18,7 @@ from geo.distance import distance_miles
 from geo.capacity import rank_venues_by_capacity
 from geo.nearest import nearest_venue
 from geo.road_trip import road_trip_miles
+from geo.cities import cities_with_both_leagues
 
 app = Flask(__name__)
 CORS(app)
@@ -58,6 +59,8 @@ TEAMS_EP = '/teams'
 TEAMS_RESP = 'Teams'
 TEAM_RESP = 'Team'
 TEAMS_LEAGUE = 'league'
+BOTH_LEAGUES_EP = '/cities/both_leagues'
+BOTH_LEAGUES_RESP = 'Cities with both leagues'
 
 
 def parse_float_args(names):
@@ -734,3 +737,20 @@ class TeamDistance(Resource):
         )
 
         return {DISTANCE_RESP: miles}
+
+
+@api.route(BOTH_LEAGUES_EP)
+class CitiesBothLeagues(Resource):
+    """Find cities containing both NBA and MLS teams."""
+
+    @api.response(HTTPStatus.OK.value, 'Success')
+    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
+                  'MongoDB is not reachable')
+    @unavailable_when_db_is_down
+    def get(self):
+        teams = data_load.load_teams()
+        venues = data_load.load_venues()
+
+        cities = cities_with_both_leagues(teams, venues)
+
+        return {BOTH_LEAGUES_RESP: cities}

@@ -419,6 +419,7 @@ VENUE_READ_ENDPOINTS = [
     f'{ep.TEAMS_EP}/NYK/distance/BOS',
     ep.NEAREST_EP,
     ep.BY_CAPACITY_EP,
+    ep.BOTH_LEAGUES_EP,
 ]
 
 
@@ -928,6 +929,7 @@ TEAM_READ_ENDPOINTS = [
     f'{ep.TEAMS_EP}/NYK',
     f'{ep.TEAMS_EP}/NYK/venue',
     f'{ep.TEAMS_EP}/NYK/distance/BOS',
+    ep.BOTH_LEAGUES_EP,
 ]
 
 
@@ -1460,3 +1462,26 @@ def test_patch_venue_can_change_several_fields_at_once(
     venue = resp.get_json()[ep.VENUE_RESP]
     assert venue['capacity'] == 21000
     assert venue['indoor'] is False
+
+
+def test_get_cities_with_both_leagues():
+    resp = TEST_CLIENT.get(ep.BOTH_LEAGUES_EP)
+    assert resp.status_code == HTTPStatus.OK
+
+    cities = resp.get_json()[ep.BOTH_LEAGUES_RESP]
+
+    assert {
+        'city': 'Toronto',
+        'state_code': 'ON',
+        'country_code': 'CA',
+        'leagues': ['MLS', 'NBA'],
+    } in cities
+
+
+def test_get_cities_with_no_matching_teams(monkeypatch):
+    monkeypatch.setattr(data_load, 'load_teams', lambda: {})
+
+    resp = TEST_CLIENT.get(ep.BOTH_LEAGUES_EP)
+
+    assert resp.status_code == HTTPStatus.OK
+    assert resp.get_json()[ep.BOTH_LEAGUES_RESP] == []

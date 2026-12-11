@@ -17,8 +17,29 @@ async function readErrorMessage(response) {
   return `Request failed with status ${response.status}`
 }
 
+// fetch() rejects with a bare TypeError ("Failed to fetch") when the server
+// can't be reached at all. Swap that for a message that says what to check.
+// An AbortError is passed through so callers can tell a cancel from a failure.
+async function request(url, { signal }) {
+  try {
+    return await fetch(url, { signal })
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw error
+    }
+    throw new Error(`Can't reach the API at ${API_BASE_URL}. Is the server running?`, {
+      cause: error,
+    })
+  }
+}
+
+/**
+ * Fetch every venue from GET /venues, sorted by name.
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<Array<{ venue_id: string, name: string, city: string }>>}
+ */
 export async function fetchVenues({ signal } = {}) {
-  const response = await fetch(`${API_BASE_URL}/venues`, { signal })
+  const response = await request(`${API_BASE_URL}/venues`, { signal })
   if (!response.ok) {
     throw new Error(await readErrorMessage(response))
   }

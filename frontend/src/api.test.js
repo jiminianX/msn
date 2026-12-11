@@ -57,6 +57,19 @@ describe('fetchVenues', () => {
     await expect(fetchVenues()).rejects.toThrow('500')
   })
 
+  test('explains that the API is unreachable when the network request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    await expect(fetchVenues()).rejects.toThrow(`Can't reach the API at ${API_BASE_URL}`)
+  })
+
+  test('lets an aborted request reject with its AbortError', async () => {
+    const abortError = new DOMException('Aborted', 'AbortError')
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortError))
+
+    await expect(fetchVenues()).rejects.toBe(abortError)
+  })
+
   test('throws when the body has no Venues object', async () => {
     mockFetch({ ok: true, json: async () => ({ unexpected: true }) })
 

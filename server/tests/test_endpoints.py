@@ -5,8 +5,12 @@ import pytest
 import data.db_connect as dbc
 import data.load as data_load
 import server.endpoints as ep
+from server.tests.conftest import TEST_API_KEY
 
+# Sends a valid API key with every request, so these tests stay about the
+# endpoints. The key check itself is covered in test_api_key_check.py.
 TEST_CLIENT = ep.app.test_client()
+TEST_CLIENT.environ_base['HTTP_X_API_KEY'] = TEST_API_KEY
 
 
 def test_hello():

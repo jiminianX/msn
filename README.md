@@ -131,6 +131,24 @@ http://127.0.0.1:8000
 
 The Swagger UI is accessible at the root URL.
 
+## API Keys
+
+Reading is open to everyone. Creating, changing or deleting a venue (`POST`, `PUT`, `PATCH` and `DELETE` on `/venues`) needs a key in the `X-API-Key` header:
+
+```bash
+curl -X PATCH https://jojimi.pythonanywhere.com/venues/MSG \
+  -H "X-API-Key: YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"capacity": 19812}'
+```
+
+In the Swagger UI, click **Authorize** and paste the key instead. A missing or unknown key returns 401.
+
+The server reads its keys from the `API_KEYS` environment variable, as `name:key` pairs separated by commas. Each person has their own, so one can be revoked by removing its entry and reloading. If `API_KEYS` is not set, these requests return 503. Never commit a key.
+
+To create keys, run `python -m security.api_keys NAME [NAME ...]` with one name per person.
+
+To make changes against a local server, start it with a key of your own: `API_KEYS=me:local-key ./local.sh`.
+
 ## Running Tests
 
 Run the complete project test suite:
@@ -170,6 +188,7 @@ The API connects to MongoDB over a non-HTTP connection, which PythonAnywhere all
    os.environ['MONGO_HOST'] = 'cluster0.abc12.mongodb.net'
    os.environ['MONGO_USER'] = 'msn-app'
    os.environ['MONGO_PASSWD'] = 'your-atlas-password'
+   os.environ['API_KEYS'] = 'name1:key1,name2:key2'  # see API Keys above
 
    path = '/home/YOUR_PA_USERNAME/msn'
    if path not in sys.path:

@@ -5,7 +5,7 @@ export PROJ_DIR=$PWD
 export DEBUG=1
 
 # Override by setting these in the environment, e.g. PORT=8080 ./local.sh
-# Keep HOST on loopback by default: this dev server has no authentication.
+# Keep HOST on loopback by default: Flask's debug server is not safe to expose.
 HOST=${HOST:-127.0.0.1}
 PORT=${PORT:-8000}
 

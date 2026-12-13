@@ -14,6 +14,7 @@ import werkzeug.exceptions as wz
 import states.query as sqry
 import data.db_connect as dbc
 import data.load as data_load
+import security.api_keys as api_keys
 from geo.distance import distance_miles
 from geo.capacity import rank_venues_by_capacity
 from geo.nearest import nearest_venue
@@ -22,7 +23,17 @@ from geo.cities import cities_with_both_leagues
 
 app = Flask(__name__)
 CORS(app)
-api = Api(app)
+
+API_KEY_HEADER = 'X-API-Key'
+API_KEY_AUTH = 'apikey'
+# Gives the Swagger page an Authorize button for entering a key.
+api = Api(app, authorizations={
+    API_KEY_AUTH: {
+        'type': 'apiKey',
+        'in': 'header',
+        'name': API_KEY_HEADER,
+    },
+})
 
 ENDPOINT_EP = '/endpoints'
 ENDPOINT_RESP = 'Available endpoints'
@@ -122,6 +133,37 @@ def unavailable_when_db_is_down(fn):
         except dbc.DatabaseDown as err:
             raise wz.ServiceUnavailable(str(err))
     return wrapper
+
+
+def needs_api_key(fn):
+    """
+    Refuse the request unless it carries a valid API key.
+
+    For every endpoint that changes stored data; reads stay open. List
+    it above @unavailable_when_db_is_down, so a refused request never
+    reaches the database.
+
+    Answers 401 for a missing or unknown key. With no usable keys
+    configured it answers 503 rather than letting the write through,
+    and leaves the reason in the server log.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            owner = api_keys.key_owner(request.headers.get(API_KEY_HEADER))
+        except api_keys.KeysNotConfigured as err:
+            app.logger.error('Write refused: %s', err)
+            raise wz.ServiceUnavailable(
+                'API keys are not set up on this server, so changes are '
+                'turned off.')
+        if owner is None:
+            raise wz.Unauthorized(
+                f'A valid {API_KEY_HEADER} header is required.')
+        return fn(*args, **kwargs)
+
+    documented = api.doc(security=API_KEY_AUTH)(wrapper)
+    return api.response(HTTPStatus.UNAUTHORIZED.value,
+                        'Missing or unknown API key')(documented)
 
 
 @api.route(HELLO_EP)
@@ -409,6 +451,7 @@ class Venues(Resource):
                   'A venue with that venue_id already exists')
     @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
                   'MongoDB is not reachable')
+    @needs_api_key
     @unavailable_when_db_is_down
     def post(self):
         """
@@ -463,6 +506,7 @@ class Venue(Resource):
     @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
     @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
                   'MongoDB is not reachable')
+    @needs_api_key
     @unavailable_when_db_is_down
     def delete(self, venue_id):
         """
@@ -490,6 +534,7 @@ class Venue(Resource):
     @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
     @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
                   'MongoDB is not reachable')
+    @needs_api_key
     @unavailable_when_db_is_down
     def put(self, venue_id):
         """
@@ -525,6 +570,7 @@ class Venue(Resource):
     @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
     @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
                   'MongoDB is not reachable')
+    @needs_api_key
     @unavailable_when_db_is_down
     def patch(self, venue_id):
         """

@@ -31,9 +31,17 @@ import os
 import pytest
 
 import data.load as data_load
+import security.api_keys as ak
 import states.query as sqry
 
 INTEGRATION_ENV = 'RUN_DB_INTEGRATION'
+TEST_API_KEY = 'test-only-key'
+
+
+@pytest.fixture(autouse=True)
+def api_key_configured(monkeypatch):
+    """Accept TEST_API_KEY, whatever the developer's shell has set."""
+    monkeypatch.setenv(ak.API_KEYS_VAR, f'tests:{TEST_API_KEY}')
 
 
 @pytest.fixture(autouse=True)

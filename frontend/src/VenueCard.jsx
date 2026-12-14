@@ -8,6 +8,17 @@ export default function VenueCard({ venue }) {
         </p>
       </div>
 
+      {venue.teams.length > 0 && (
+        <ul className="venue-card__teams" aria-label="Teams">
+          {venue.teams.map((team) => (
+            <li key={team.team_id} className="venue-card__team">
+              <span>{team.name}</span>
+              <span className="venue-card__league">{team.league_code}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <div className="venue-card__badges">
         <span className={`badge ${venue.indoor ? 'badge--indoor' : 'badge--outdoor'}`}>
           {venue.indoor ? 'Indoor' : 'Outdoor'}

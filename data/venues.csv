@@ -7,7 +7,7 @@ TDGARDEN,TD Garden,Boston,MA,US,19156,1995,42.3662,-71.0621,true
 UNITED,United Center,Chicago,IL,US,20917,1994,41.8807,-87.6742,true
 AAC,American Airlines Center,Dallas,TX,US,19200,2001,32.7905,-96.8103,true
 BALL,Ball Arena,Denver,CO,US,19520,1999,39.7487,-105.0077,true
-KASEYA,Kaseya Center,Miami,FL,US,19600,1998,25.7814,-80.1870,true
+KASEYA,Kaseya Center,Miami,FL,US,19600,1999,25.7814,-80.1870,true
 SCOTIABANK,Scotiabank Arena,Toronto,ON,CA,19800,1999,43.6435,-79.3791,true
 BMOFIELD,BMO Field,Toronto,ON,CA,30991,2007,43.6332,-79.4186,false
 SAPUTO,Stade Saputo,Montreal,QC,CA,19619,2008,45.5630,-73.5527,false
@@ -15,3 +15,47 @@ BCPLACE,BC Place,Vancouver,BC,CA,54500,1983,49.2767,-123.1119,false
 PROVIDENCE,Providence Park,Portland,OR,US,25218,1926,45.5215,-122.6919,false
 ALLIANZ,Allianz Field,Saint Paul,MN,US,19400,2019,44.9530,-93.1655,false
 Q2,Q2 Stadium,Austin,TX,US,20738,2021,30.3883,-97.7194,false
+XFINITY,Xfinity Mobile Arena,Philadelphia,PA,US,20478,1996,39.9011,-75.1719,true
+ROCKETARENA,Rocket Arena,Cleveland,OH,US,19432,1994,41.4964,-81.6881,true
+LITTLECAESARS,Little Caesars Arena,Detroit,MI,US,20332,2017,42.3411,-83.0550,true
+GAINBRIDGE,Gainbridge Fieldhouse,Indianapolis,IN,US,17923,1999,39.7639,-86.1556,true
+FISERV,Fiserv Forum,Milwaukee,WI,US,17341,2018,43.0450,-87.9182,true
+STATEFARM,State Farm Arena,Atlanta,GA,US,16600,1999,33.7572,-84.3964,true
+SPECTRUM,Spectrum Center,Charlotte,NC,US,19077,2005,35.2250,-80.8392,true
+KIACENTER,Kia Center,Orlando,FL,US,18846,2010,28.5392,-81.3836,true
+CAPITALONE,Capital One Arena,Washington,DC,US,20356,1997,38.8981,-77.0208,true
+TARGET,Target Center,Minneapolis,MN,US,18798,1990,44.9794,-93.2761,true
+PAYCOM,Paycom Center,Oklahoma City,OK,US,18203,2002,35.4633,-97.5150,true
+MODA,Moda Center,Portland,OR,US,19393,1995,45.5317,-122.6667,true
+DELTA,Delta Center,Salt Lake City,UT,US,18306,1991,40.7683,-111.9011,true
+INTUIT,Intuit Dome,Inglewood,CA,US,18000,2024,33.9451,-118.3431,true
+MORTGAGEMATCHUP,Mortgage Matchup Center,Phoenix,AZ,US,16645,1992,33.4458,-112.0714,true
+GOLDEN1,Golden 1 Center,Sacramento,CA,US,17608,2016,38.5804,-121.4996,true
+TOYOTACENTER,Toyota Center,Houston,TX,US,18055,2003,29.7508,-95.3622,true
+FEDEXFORUM,FedExForum,Memphis,TN,US,18119,2004,35.1383,-90.0506,true
+SMOOTHIEKING,Smoothie King Center,New Orleans,LA,US,16867,1999,29.9489,-90.0819,true
+FROSTBANK,Frost Bank Center,San Antonio,TX,US,18418,2002,29.4269,-98.4375,true
+MERCEDESBENZ,Mercedes-Benz Stadium,Atlanta,GA,US,71000,2017,33.7556,-84.4000,false
+BANKOFAMERICA,Bank of America Stadium,Charlotte,NC,US,74867,1996,35.2258,-80.8528,false
+SOLDIERFIELD,Soldier Field,Chicago,IL,US,61500,1924,41.8623,-87.6167,false
+TQL,TQL Stadium,Cincinnati,OH,US,26000,2021,39.1114,-84.5222,false
+SCOTTSMIRACLEGRO,ScottsMiracle-Gro Field,Columbus,OH,US,20371,2021,39.9685,-83.0171,false
+AUDIFIELD,Audi Field,Washington,DC,US,20000,2018,38.8684,-77.0129,false
+NUSTADIUM,Nu Stadium,Miami,FL,US,26700,2026,25.7931,-80.2590,false
+GEODIS,Geodis Park,Nashville,TN,US,30000,2022,36.1301,-86.7660,false
+GILLETTE,Gillette Stadium,Foxborough,MA,US,65878,2002,42.0910,-71.2640,false
+YANKEESTADIUM,Yankee Stadium,Bronx,NY,US,47309,2009,40.8292,-73.9264,false
+SPORTSILLUSTRATED,Sports Illustrated Stadium,Harrison,NJ,US,25000,2010,40.7367,-74.1503,false
+INTERCO,Inter.co Stadium,Orlando,FL,US,25500,2017,28.5411,-81.3893,false
+SUBARU,Subaru Park,Chester,PA,US,18500,2010,39.8322,-75.3789,false
+DICKS,Dick's Sporting Goods Park,Commerce City,CO,US,18061,2007,39.8056,-104.8919,false
+TOYOTASTADIUM,Toyota Stadium,Frisco,TX,US,19096,2005,33.1544,-96.8353,false
+SHELLENERGY,Shell Energy Stadium,Houston,TX,US,20656,2012,29.7522,-95.3524,false
+SPORTINGPARK,Sporting Park,Kansas City,KS,US,18467,2011,39.1217,-94.8232,false
+DIGNITYHEALTH,Dignity Health Sports Park,Carson,CA,US,27000,2003,33.8640,-118.2610,false
+BMOSTADIUM,BMO Stadium,Los Angeles,CA,US,22000,2018,34.0128,-118.2841,false
+AMERICAFIRST,America First Field,Sandy,UT,US,20213,2008,40.5829,-111.8934,false
+SNAPDRAGON,Snapdragon Stadium,San Diego,CA,US,35000,2022,32.7844,-117.1228,false
+PAYPAL,PayPal Park,San Jose,CA,US,18000,2015,37.3514,-121.9250,false
+LUMEN,Lumen Field,Seattle,WA,US,68740,2002,47.5952,-122.3316,false
+ENERGIZER,Energizer Park,St. Louis,MO,US,22423,2022,38.6314,-90.2103,false

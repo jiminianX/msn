@@ -9,9 +9,53 @@ LAL,Los Angeles Lakers,NBA,CRYPTO,1947,Western,Pacific
 GSW,Golden State Warriors,NBA,CHASE,1946,Western,Pacific
 DAL,Dallas Mavericks,NBA,AAC,1980,Western,Southwest
 DEN,Denver Nuggets,NBA,BALL,1967,Western,Northwest
-TFC,Toronto FC,MLS,BMOFIELD,2006,Eastern,
+TFC,Toronto FC,MLS,BMOFIELD,2005,Eastern,
 MTL,CF Montréal,MLS,SAPUTO,2010,Eastern,
 VAN,Vancouver Whitecaps FC,MLS,BCPLACE,2009,Western,
 POR,Portland Timbers,MLS,PROVIDENCE,2009,Western,
 MIN,Minnesota United FC,MLS,ALLIANZ,2015,Western,
 ATX,Austin FC,MLS,Q2,2018,Western,
+PHI,Philadelphia 76ers,NBA,XFINITY,1946,Eastern,Atlantic
+CLE,Cleveland Cavaliers,NBA,ROCKETARENA,1970,Eastern,Central
+DET,Detroit Pistons,NBA,LITTLECAESARS,1937,Eastern,Central
+IND,Indiana Pacers,NBA,GAINBRIDGE,1967,Eastern,Central
+MIL,Milwaukee Bucks,NBA,FISERV,1968,Eastern,Central
+ATL,Atlanta Hawks,NBA,STATEFARM,1946,Eastern,Southeast
+CHA,Charlotte Hornets,NBA,SPECTRUM,1988,Eastern,Southeast
+ORL,Orlando Magic,NBA,KIACENTER,1989,Eastern,Southeast
+WAS,Washington Wizards,NBA,CAPITALONE,1961,Eastern,Southeast
+MTW,Minnesota Timberwolves,NBA,TARGET,1989,Western,Northwest
+OKC,Oklahoma City Thunder,NBA,PAYCOM,1967,Western,Northwest
+PTB,Portland Trail Blazers,NBA,MODA,1970,Western,Northwest
+UTA,Utah Jazz,NBA,DELTA,1974,Western,Northwest
+LAC,Los Angeles Clippers,NBA,INTUIT,1970,Western,Pacific
+PHX,Phoenix Suns,NBA,MORTGAGEMATCHUP,1968,Western,Pacific
+SAC,Sacramento Kings,NBA,GOLDEN1,1923,Western,Pacific
+HOU,Houston Rockets,NBA,TOYOTACENTER,1967,Western,Southwest
+MEM,Memphis Grizzlies,NBA,FEDEXFORUM,1995,Western,Southwest
+NOP,New Orleans Pelicans,NBA,SMOOTHIEKING,2002,Western,Southwest
+SAS,San Antonio Spurs,NBA,FROSTBANK,1967,Western,Southwest
+ATU,Atlanta United FC,MLS,MERCEDESBENZ,2014,Eastern,
+CLT,Charlotte FC,MLS,BANKOFAMERICA,2019,Eastern,
+CHF,Chicago Fire FC,MLS,SOLDIERFIELD,1997,Eastern,
+CIN,FC Cincinnati,MLS,TQL,2018,Eastern,
+CLB,Columbus Crew,MLS,SCOTTSMIRACLEGRO,1994,Eastern,
+DCU,D.C. United,MLS,AUDIFIELD,1994,Eastern,
+IMC,Inter Miami CF,MLS,NUSTADIUM,2018,Eastern,
+NSH,Nashville SC,MLS,GEODIS,2017,Eastern,
+NER,New England Revolution,MLS,GILLETTE,1995,Eastern,
+NYC,New York City FC,MLS,YANKEESTADIUM,2013,Eastern,
+RBN,New York Red Bulls,MLS,SPORTSILLUSTRATED,1994,Eastern,
+OCS,Orlando City SC,MLS,INTERCO,2013,Eastern,
+PHU,Philadelphia Union,MLS,SUBARU,2008,Eastern,
+COL,Colorado Rapids,MLS,DICKS,1995,Western,
+FCD,FC Dallas,MLS,TOYOTASTADIUM,1995,Western,
+HDY,Houston Dynamo FC,MLS,SHELLENERGY,2005,Western,
+SKC,Sporting Kansas City,MLS,SPORTINGPARK,1995,Western,
+LAG,LA Galaxy,MLS,DIGNITYHEALTH,1994,Western,
+LAF,Los Angeles FC,MLS,BMOSTADIUM,2014,Western,
+RSL,Real Salt Lake,MLS,AMERICAFIRST,2004,Western,
+SDF,San Diego FC,MLS,SNAPDRAGON,2023,Western,
+SJE,San Jose Earthquakes,MLS,PAYPAL,1994,Western,
+SEA,Seattle Sounders FC,MLS,LUMEN,2007,Western,
+STL,St. Louis City SC,MLS,ENERGIZER,2019,Western,

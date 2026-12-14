@@ -12,6 +12,9 @@ from server.tests.conftest import TEST_API_KEY
 TEST_CLIENT = ep.app.test_client()
 TEST_CLIENT.environ_base['HTTP_X_API_KEY'] = TEST_API_KEY
 
+VENUE_COUNT = len(data_load.load_venues_from_csv())
+TEAM_COUNT = len(data_load.load_teams_from_csv())
+
 
 def test_hello():
     resp = TEST_CLIENT.get(ep.HELLO_EP)
@@ -322,7 +325,8 @@ def test_get_venues_by_capacity_filtered_by_state():
     resp = TEST_CLIENT.get(ep.BY_CAPACITY_EP, query_string={'state': 'ny'})
     assert resp.status_code == HTTPStatus.OK
     ranked = resp.get_json()[ep.BY_CAPACITY_RESP]
-    assert [venue['venue_id'] for venue in ranked] == ['MSG', 'BARCLAYS']
+    assert [venue['venue_id'] for venue in ranked] == [
+        'YANKEESTADIUM', 'MSG', 'BARCLAYS']
 
 
 def test_get_venues_by_capacity_unknown_state():
@@ -380,7 +384,7 @@ def test_get_venues_by_capacity_limit():
     assert resp.status_code == HTTPStatus.OK
     ranked = resp.get_json()[ep.BY_CAPACITY_RESP]
     assert [venue['venue_id'] for venue in ranked] == [
-        'BCPLACE', 'BMOFIELD', 'PROVIDENCE']
+        'BANKOFAMERICA', 'MERCEDESBENZ', 'LUMEN']
 
 
 def test_get_venues_by_capacity_limit_above_the_venue_count():
@@ -656,7 +660,7 @@ def test_get_is_still_a_read_only_route():
     """
     resp = TEST_CLIENT.get(ep.VENUES_EP)
     assert resp.status_code == HTTPStatus.OK
-    assert len(resp.get_json()[ep.VENUES_RESP]) == 16
+    assert len(resp.get_json()[ep.VENUES_RESP]) == VENUE_COUNT
 
 
 # --- DELETE /venues/<venue_id> --------------------------------------
@@ -702,14 +706,14 @@ def test_delete_unknown_venue_is_not_found(deletable_venues):
     resp = TEST_CLIENT.delete(f'{ep.VENUES_EP}/NOPE')
     assert resp.status_code == HTTPStatus.NOT_FOUND
     assert 'NOPE' in resp.get_data(as_text=True)
-    assert len(deletable_venues) == 16
+    assert len(deletable_venues) == VENUE_COUNT
 
 
 def test_deleted_venue_is_gone_from_the_reads(deletable_venues):
     TEST_CLIENT.delete(f'{ep.VENUES_EP}/MSG')
     listing = TEST_CLIENT.get(ep.VENUES_EP).get_json()[ep.VENUES_RESP]
     assert 'MSG' not in listing
-    assert len(listing) == 15
+    assert len(listing) == VENUE_COUNT - 1
     assert TEST_CLIENT.get(
         f'{ep.VENUES_EP}/MSG').status_code == HTTPStatus.NOT_FOUND
 
@@ -840,7 +844,7 @@ def test_get_venues_filters_return_every_match():
     by_state = TEST_CLIENT.get(
         ep.VENUES_EP, query_string={'state': 'NY'}
     ).get_json()[ep.VENUES_RESP]
-    assert set(by_state) == {'MSG', 'BARCLAYS'}
+    assert set(by_state) == {'MSG', 'BARCLAYS', 'YANKEESTADIUM'}
 
 
 def test_get_venues_unknown_state():
@@ -871,7 +875,7 @@ def test_get_teams():
     assert resp.status_code == HTTPStatus.OK
     teams = resp.get_json()[ep.TEAMS_RESP]
     assert isinstance(teams, dict)
-    assert len(teams) == 16
+    assert len(teams) == TEAM_COUNT
     assert teams['NYK']['venue_id'] == 'MSG'
 
 
@@ -1212,7 +1216,7 @@ def test_put_venue_changes_what_the_get_returns(updatable_venues):
 def test_put_venue_does_not_change_the_count(updatable_venues):
     TEST_CLIENT.put(f'{ep.VENUES_EP}/MSG', json=a_replacement())
     listing = TEST_CLIENT.get(ep.VENUES_EP).get_json()[ep.VENUES_RESP]
-    assert len(listing) == 16
+    assert len(listing) == VENUE_COUNT
 
 
 def test_put_unknown_venue_is_not_found(updatable_venues):
@@ -1454,7 +1458,7 @@ def test_patch_venue_with_no_body_is_a_bad_request(patchable_venues):
 def test_patch_venue_does_not_change_the_count(patchable_venues):
     TEST_CLIENT.patch(f'{ep.VENUES_EP}/MSG', json={'capacity': 21000})
     listing = TEST_CLIENT.get(ep.VENUES_EP).get_json()[ep.VENUES_RESP]
-    assert len(listing) == 16
+    assert len(listing) == VENUE_COUNT
 
 
 def test_patch_venue_can_change_several_fields_at_once(

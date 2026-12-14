@@ -10,6 +10,8 @@ import pytest
 import data.db_connect as dbc
 import data.seed as seed
 
+VENUE_COUNT = 60
+
 
 class StoringCollection:
     """
@@ -73,14 +75,14 @@ def test_seed_all_writes_every_collection(store):
         seed.LEAGUES_COLLECTION,
         seed.TEAMS_COLLECTION,
     }
-    assert counts[seed.VENUES_COLLECTION] == 16
+    assert counts[seed.VENUES_COLLECTION] == VENUE_COUNT
     assert all(count > 0 for count in counts.values())
 
 
 def test_seed_writes_the_venue_documents(store):
     seed.seed_all()
     venues = collection_of(store, seed.VENUES_COLLECTION)
-    assert len(venues.docs) == 16
+    assert len(venues.docs) == VENUE_COUNT
     msg = venues.docs[(('venue_id', 'MSG'),)]
     assert msg['name'] == 'Madison Square Garden'
     # Types survive the trip, so documents land as numbers and
@@ -93,8 +95,8 @@ def test_seeding_twice_leaves_one_copy(store):
     seed.seed_all()
     seed.seed_all()
     venues = collection_of(store, seed.VENUES_COLLECTION)
-    assert len(venues.docs) == 16
-    assert venues.upserts == 32
+    assert len(venues.docs) == VENUE_COUNT
+    assert venues.upserts == 2 * VENUE_COUNT
 
 
 def test_seed_collection_rejects_a_record_without_its_key(store):
@@ -118,4 +120,4 @@ def test_main_reports_what_it_wrote(store, monkeypatch, capsys):
     monkeypatch.setattr(seed.dbc, 'is_db_up', lambda: True)
     assert seed.main() == 0
     out = capsys.readouterr().out
-    assert 'venues: 16 records' in out
+    assert f'venues: {VENUE_COUNT} records' in out

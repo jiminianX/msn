@@ -32,6 +32,8 @@ The Pro Sports Venue Directory uses six collections to organize geographic infor
 - `longitude`
 - `indoor`
 
+`capacity` is the venue's full capacity, even where a team sells fewer seats for its own games. `indoor` is false for a stadium with a retractable roof, such as BC Place.
+
 ## Teams
 - `team_id`
 - `name`
@@ -40,6 +42,8 @@ The Pro Sports Venue Directory uses six collections to organize geographic infor
 - `founded_year`
 - `conference`
 - `division`
+
+`founded_year` is when an NBA franchise began, including under earlier names and cities, and when an MLS team's franchise was awarded or founded. MLS has no divisions, so `division` is empty for its teams. Where an NBA and an MLS team would share a short code, such as `POR` or `MIN`, one of them has a different one.
 
 ## Leagues
 - `code`

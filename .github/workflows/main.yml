@@ -50,8 +50,25 @@ jobs:
 
       - name: Run Python tests.
         run: make all_tests
-        
-      # - name: Deploy to PythonAnywhere
-      #  run: ./deploy.sh
-      #  env:
-      #    DEMO_PA_PWD: ${{secrets.DEMO_PA_PWD}}
+
+  # Checks the web page on every pull request. Publishing it is the job of
+  # deploy-frontend.yml.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

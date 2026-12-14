@@ -1,21 +1,20 @@
 #!/bin/bash
-# This runs on PythonAnywhere servers: fetches new code,
-# installs needed packages, and restarts the server.
+# Runs on PythonAnywhere, after the new code has been pulled: installs
+# needed packages and restarts the web app. deploy.sh calls this.
+set -euo pipefail
 
-touch rebuild
-echo "Rebuilding $PA_DOMAIN"
+: "${VENV:?Set VENV to the name of the virtualenv.}"
+: "${PA_DOMAIN:?Set PA_DOMAIN, e.g. USERNAME.pythonanywhere.com.}"
 
-echo "Pulling code from master"
-git pull origin master
+echo "Installing packages into $VENV"
+"$HOME/.virtualenvs/$VENV/bin/pip" install --quiet -r requirements.txt
 
-echo "Activate the virtual env $VENV for user $PA_USER"
-source /home/$PA_USER/.virtualenvs/$VENV/bin/activate
-
-echo "Install packages"
-pip install --upgrade -r requirements.txt
-
-echo "Going to reboot the webserver using $API_TOKEN"
-pa_reload_webapp.py $PA_DOMAIN
-
-touch reboot
-echo "Finished rebuild."
+# PythonAnywhere restarts a web app when its WSGI file is touched. The file
+# is named after the domain, with each dot replaced by an underscore.
+WSGI_FILE="/var/www/${PA_DOMAIN//./_}_wsgi.py"
+if [ ! -f "$WSGI_FILE" ]; then
+    echo "No WSGI file at $WSGI_FILE. Is PA_DOMAIN right?" >&2
+    exit 1
+fi
+touch "$WSGI_FILE"
+echo "Restarted https://$PA_DOMAIN"

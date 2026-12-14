@@ -1,24 +1,18 @@
 #!/bin/bash
-# This shell script deploys a new version to a server.
+# Deploys the code on master to the live API on PythonAnywhere.
+#
+# ssh asks for the PythonAnywhere password, unless you have set up an SSH
+# key there. The password is never stored, printed or passed as an argument.
+#
+# Override any of these in the environment to deploy somewhere else.
+set -euo pipefail
 
-PROJ_DIR=demo-repo4
-VENV=Fall2023
-PA_DOMAIN="Fall2023.pythonanywhere.com"
-PA_USER='Fall2023'
-echo "Project dir = $PROJ_DIR"
-echo "PA domain = $PA_DOMAIN"
-echo "Virtual env = $VENV"
+PA_USER=${PA_USER:-jojimi}
+PA_DOMAIN=${PA_DOMAIN:-$PA_USER.pythonanywhere.com}
+PROJ_DIR=${PROJ_DIR:-msn}
+VENV=${VENV:-msn-venv}
 
-if [ -z "$DEMO_PA_PWD" ]
-then
-    echo "The PythonAnywhere password var (DEMO_PA_PWD) must be set in the env."
-    exit 1
-fi
+echo "Deploying ~/$PROJ_DIR to $PA_DOMAIN as $PA_USER (virtualenv $VENV)"
 
-echo "PA user = $PA_USER"
-echo "PA password = $DEMO_PA_PWD"
-
-echo "SSHing to PythonAnywhere."
-sshpass -p $DEMO_PA_PWD ssh -o "StrictHostKeyChecking no" $PA_USER@ssh.pythonanywhere.com << EOF
-    cd ~/$PROJ_DIR; PA_USER=$PA_USER PROJ_DIR=~/$PROJ_DIR VENV=$VENV PA_DOMAIN=$PA_DOMAIN ./rebuild.sh
-EOF
+ssh "$PA_USER@ssh.pythonanywhere.com" \
+    "cd ~/'$PROJ_DIR' && git pull --ff-only origin master && VENV='$VENV' PA_DOMAIN='$PA_DOMAIN' ./rebuild.sh"

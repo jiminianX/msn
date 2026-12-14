@@ -3,6 +3,9 @@ import pytest
 import data.db_connect as dbc
 import data.load as ld
 
+VENUE_COUNT = 60
+TEAM_COUNT = 60
+
 
 def test_load_countries_from_csv():
     countries = ld.load_countries_from_csv()
@@ -182,7 +185,7 @@ def test_typed_venue_rejects_bad_values(field, bad_value):
     with pytest.raises(ValueError) as err:
         ld.typed_venue(row)
     # The message has to name the venue and the field, or a typo in a
-    # 16-row CSV means hunting for which row broke.
+    # 60-row CSV means hunting for which row broke.
     assert 'BAD' in str(err.value)
     assert field in str(err.value)
 
@@ -354,7 +357,7 @@ def mongo_down(monkeypatch):
 
 def test_load_venues_reads_the_collection(mongo_venues):
     venues = ld.load_venues()
-    assert len(venues) == 16
+    assert len(venues) == VENUE_COUNT
     assert venues['MSG']['name'] == 'Madison Square Garden'
 
 
@@ -397,7 +400,7 @@ def test_csv_loader_still_works_when_the_database_is_down(mongo_down):
     The CSV path is the seed source and must not depend on Mongo,
     otherwise `make seed` could never run against an empty database.
     """
-    assert len(ld.load_venues_from_csv()) == 16
+    assert len(ld.load_venues_from_csv()) == VENUE_COUNT
 
 
 # --- creating a venue -----------------------------------------------
@@ -562,10 +565,11 @@ def test_a_created_venue_is_usable_by_the_geo_utilities(mongo_venues):
     """
     from geo.capacity import rank_venues_by_capacity
     from geo.nearest import nearest_venue
-    ld.create_venue(a_venue())
+    # In Alaska, so that no real venue is nearer to it.
+    ld.create_venue(a_venue(latitude=61.2, longitude=-149.9))
     venues = list(ld.load_venues().values())
     assert len(rank_venues_by_capacity(venues)) == len(venues)
-    assert nearest_venue(40.83, -73.93, venues)['venue'][
+    assert nearest_venue(61.2, -149.9, venues)['venue'][
         'venue_id'] == 'YANKEE'
 
 
@@ -575,7 +579,7 @@ def test_a_created_venue_is_usable_by_the_geo_utilities(mongo_venues):
 def test_delete_venue_removes_it(mongo_venues):
     assert ld.delete_venue('MSG') is True
     assert 'MSG' not in ld.load_venues()
-    assert len(ld.load_venues()) == 15
+    assert len(ld.load_venues()) == VENUE_COUNT - 1
 
 
 def test_delete_venue_is_case_insensitive(mongo_venues):
@@ -590,13 +594,13 @@ def test_delete_venue_tolerates_surrounding_whitespace(mongo_venues):
 
 def test_delete_venue_reports_an_unknown_id(mongo_venues):
     assert ld.delete_venue('NOPE') is False
-    assert len(ld.load_venues()) == 16
+    assert len(ld.load_venues()) == VENUE_COUNT
 
 
 @pytest.mark.parametrize('venue_id', [None, '', '   ', 17, ['MSG']])
 def test_delete_venue_reports_a_bad_id(venue_id, mongo_venues):
     assert ld.delete_venue(venue_id) is False
-    assert len(ld.load_venues()) == 16
+    assert len(ld.load_venues()) == VENUE_COUNT
 
 
 def test_delete_venue_removes_only_one(mongo_venues):
@@ -620,7 +624,7 @@ def test_create_then_delete_round_trip(mongo_venues):
     assert 'YANKEE' in ld.load_venues()
     assert ld.delete_venue('YANKEE') is True
     assert 'YANKEE' not in ld.load_venues()
-    assert len(ld.load_venues()) == 16
+    assert len(ld.load_venues()) == VENUE_COUNT
 
 
 def test_an_id_can_be_reused_after_deletion(mongo_venues):
@@ -967,7 +971,7 @@ def test_nothing_is_stored_when_a_patch_fails_validation(mongo_venues):
 
 def test_load_teams_from_csv():
     teams = ld.load_teams_from_csv()
-    assert len(teams) == 16
+    assert len(teams) == TEAM_COUNT
     assert teams['NYK']['name'] == 'New York Knicks'
     assert teams['NYK']['venue_id'] == 'MSG'
     assert teams['NYK']['founded_year'] == 1946
@@ -1014,7 +1018,7 @@ def test_typed_team_rejects_bad_year():
 
 def test_load_teams_reads_the_collection(mongo_teams):
     teams = ld.load_teams()
-    assert len(teams) == 16
+    assert len(teams) == TEAM_COUNT
     assert teams['NYK']['name'] == 'New York Knicks'
 
 
@@ -1065,7 +1069,7 @@ def test_the_team_csv_loader_works_with_the_database_down(mongo_down):
     The CSV path is the seed source and must not need Mongo, or
     `make seed` could never populate an empty database.
     """
-    assert len(ld.load_teams_from_csv()) == 16
+    assert len(ld.load_teams_from_csv()) == TEAM_COUNT
 
 
 def test_load_countries_reads_the_collection(mongo_countries):

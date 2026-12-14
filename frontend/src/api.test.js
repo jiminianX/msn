@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { API_BASE_URL, fetchVenues } from './api'
+import { API_BASE_URL, fetchTeams, fetchVenues } from './api'
 
 const VENUES_BODY = {
   Venues: {
@@ -74,5 +74,23 @@ describe('fetchVenues', () => {
     mockFetch({ ok: true, json: async () => ({ unexpected: true }) })
 
     await expect(fetchVenues()).rejects.toThrow('Unexpected response')
+  })
+})
+
+describe('fetchTeams', () => {
+  test('requests /teams and returns the teams as an array', async () => {
+    const knicks = { team_id: 'NYK', name: 'New York Knicks' }
+    const fetchMock = mockFetch({ ok: true, json: async () => ({ Teams: { NYK: knicks } }) })
+
+    const teams = await fetchTeams()
+
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/teams`, expect.anything())
+    expect(teams).toEqual([knicks])
+  })
+
+  test('throws when the body has no Teams object', async () => {
+    mockFetch({ ok: true, json: async () => ({ unexpected: true }) })
+
+    await expect(fetchTeams()).rejects.toThrow('Unexpected response from /teams')
   })
 })

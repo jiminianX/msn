@@ -18,7 +18,7 @@ function App() {
           <p className="hero__eyebrow">Explore</p>
           <h1 className="hero__title">Pro Sports Venue Directory</h1>
           <p className="hero__subtitle">
-            Arenas and stadiums across the NBA and MLS, with location, capacity and opening year.
+            Where every NBA and MLS team plays, with location, capacity and opening year.
           </p>
         </section>
 

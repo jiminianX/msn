@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import VenueList from './VenueList'
-import { fetchVenues } from './api'
+import { fetchTeams, fetchVenues } from './api'
 
-vi.mock('./api', () => ({ fetchVenues: vi.fn() }))
+vi.mock('./api', () => ({ fetchTeams: vi.fn(), fetchVenues: vi.fn() }))
 
 const VENUES = [
   {
@@ -38,11 +38,25 @@ const VENUES = [
   },
 ]
 
+const TEAMS = [
+  { team_id: 'GSW', name: 'Golden State Warriors', league_code: 'NBA', venue_id: 'CHASE' },
+  { team_id: 'NYK', name: 'New York Knicks', league_code: 'NBA', venue_id: 'MSG' },
+  { team_id: 'TFC', name: 'Toronto FC', league_code: 'MLS', venue_id: 'BMO' },
+]
+
+function chooseLeague(name) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
 function search(text) {
   fireEvent.change(screen.getByRole('searchbox', { name: /search venues/i }), {
     target: { value: text },
   })
 }
+
+beforeEach(() => {
+  fetchTeams.mockResolvedValue(TEAMS)
+})
 
 afterEach(() => {
   vi.resetAllMocks()
@@ -122,5 +136,62 @@ describe('VenueList', () => {
     expect(within(card).getByText('Outdoor')).toBeInTheDocument()
     expect(within(card).getByText('Opened 2007')).toBeInTheDocument()
     expect(within(card).getByText((30000).toLocaleString())).toBeInTheDocument()
+  })
+  test('cards show the teams that play there and their league', async () => {
+    fetchVenues.mockResolvedValue(VENUES)
+    render(<VenueList />)
+
+    const card = (await screen.findByText('Madison Square Garden')).closest('li')
+
+    expect(within(card).getByText('New York Knicks')).toBeInTheDocument()
+    expect(within(card).getByText('NBA')).toBeInTheDocument()
+  })
+
+  test('searching for a team finds its venue', async () => {
+    fetchVenues.mockResolvedValue(VENUES)
+    render(<VenueList />)
+    await screen.findByText('Chase Center')
+
+    search('knicks')
+
+    expect(screen.getByText('Madison Square Garden')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3 venues')).toBeInTheDocument()
+  })
+
+  test('the league buttons filter the cards and show which is chosen', async () => {
+    fetchVenues.mockResolvedValue(VENUES)
+    render(<VenueList />)
+    await screen.findByText('Chase Center')
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+
+    chooseLeague('MLS')
+
+    expect(screen.getByText('BMO Field')).toBeInTheDocument()
+    expect(screen.queryByText('Chase Center')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'MLS' })).toHaveAttribute('aria-pressed', 'true')
+
+    chooseLeague('All')
+
+    expect(screen.getByText('3 venues')).toBeInTheDocument()
+  })
+
+  test('the no-matches message names the league being filtered', async () => {
+    fetchVenues.mockResolvedValue(VENUES)
+    render(<VenueList />)
+    await screen.findByText('Chase Center')
+
+    chooseLeague('NBA')
+    search('toronto')
+
+    expect(screen.getByText('No NBA venues match “toronto”.')).toBeInTheDocument()
+  })
+
+  test('shows the error when the teams cannot be loaded', async () => {
+    fetchVenues.mockResolvedValue(VENUES)
+    fetchTeams.mockRejectedValue(new Error('MongoDB is not reachable'))
+
+    render(<VenueList />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('MongoDB is not reachable')
   })
 })

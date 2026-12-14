@@ -1,7 +1,8 @@
 # msn frontend
 
-React + Vite frontend for the Pro Sports Venue Directory API. It currently
-fetches `GET /venues` and lists each venue.
+React + Vite frontend for the Pro Sports Venue Directory API. It
+fetches `GET /venues` and `GET /teams`, and lists each venue with the teams
+that play there. Visitors can search, or filter by league.
 
 ## Run it
 

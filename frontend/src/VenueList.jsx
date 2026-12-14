@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { fetchVenues } from './api'
+import { fetchTeams, fetchVenues } from './api'
 import { filterVenues } from './filterVenues'
 import VenueCard, { VenueCardSkeleton } from './VenueCard'
+import { attachTeams } from './venueTeams'
+import VenueToolbar from './VenueToolbar'
 
 const INITIAL_STATE = { status: 'loading', venues: [], error: null }
 const SKELETON_COUNT = 6
@@ -12,11 +14,14 @@ function useVenues() {
 
   useEffect(() => {
     const controller = new AbortController()
+    const { signal } = controller
 
-    fetchVenues({ signal: controller.signal })
-      .then((venues) => setState({ status: 'success', venues, error: null }))
+    Promise.all([fetchVenues({ signal }), fetchTeams({ signal })])
+      .then(([venues, teams]) =>
+        setState({ status: 'success', venues: attachTeams(venues, teams), error: null }),
+      )
       .catch((error) => {
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           return
         }
         setState({ status: 'error', venues: [], error: error.message })
@@ -26,14 +31,6 @@ function useVenues() {
   }, [])
 
   return state
-}
-
-function pluralize(count, word) {
-  return `${count} ${word}${count === 1 ? '' : 's'}`
-}
-
-function countLabel(shown, total) {
-  return shown === total ? pluralize(total, 'venue') : `${shown} of ${pluralize(total, 'venue')}`
 }
 
 function LoadingState() {
@@ -49,31 +46,15 @@ function LoadingState() {
   )
 }
 
-function SearchBar({ query, onQueryChange, shown, total }) {
-  return (
-    <div className="toolbar">
-      <label className="search">
-        <span className="visually-hidden">Search venues</span>
-        <svg className="search__icon" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="9" cy="9" r="6" />
-          <path d="m13.5 13.5 4 4" />
-        </svg>
-        <input
-          type="search"
-          className="search__input"
-          placeholder="Search by venue or city"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-        />
-      </label>
-      <p className="toolbar__count">{countLabel(shown, total)}</p>
-    </div>
-  )
+function noMatchesMessage(query, league) {
+  const venues = league ? `${league} venues` : 'venues'
+  return query.trim() ? `No ${venues} match “${query.trim()}”.` : `No ${venues} found.`
 }
 
 export default function VenueList() {
   const { status, venues, error } = useVenues()
   const [query, setQuery] = useState('')
+  const [league, setLeague] = useState(null)
 
   if (status === 'loading') {
     return <LoadingState />
@@ -89,18 +70,20 @@ export default function VenueList() {
     return <p className="empty-state">No venues found.</p>
   }
 
-  const visibleVenues = filterVenues(venues, query)
+  const visibleVenues = filterVenues(venues, { query, league })
 
   return (
     <section>
-      <SearchBar
+      <VenueToolbar
         query={query}
         onQueryChange={setQuery}
+        league={league}
+        onLeagueChange={setLeague}
         shown={visibleVenues.length}
         total={venues.length}
       />
       {visibleVenues.length === 0 ? (
-        <p className="empty-state">No venues match “{query.trim()}”.</p>
+        <p className="empty-state">{noMatchesMessage(query, league)}</p>
       ) : (
         <ul className="venue-grid">
           {visibleVenues.map((venue) => (

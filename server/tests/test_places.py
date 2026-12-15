@@ -6,10 +6,15 @@ these run the real code in data/records.py.
 from http import HTTPStatus
 
 import pytest
+import werkzeug.exceptions as wz
+from flask import Flask
+from flask_restx import Api, Resource
 
 import data.db_connect as dbc
+import data.records as rec
 import server.common as common
 import server.endpoints as ep
+import server.models as models
 import server.places as places
 from server.tests.conftest import TEST_API_KEY
 
@@ -273,3 +278,96 @@ def test_read_version_without_a_version_is_unknown(tmp_path, content):
     if content is not None:
         version.write_text(content)
     assert common.read_version(str(version)) == common.UNKNOWN_VERSION
+
+
+# --- the route builders, each on its own -----------------------------------
+
+def test_key_example():
+    assert COUNTRY.key_example == 'US'
+    assert CITY.key_example == 'NEW_YORK_NY'
+
+
+def test_call_store_passes_the_spec_and_returns_the_result():
+    result = places.call_store(CITY, lambda spec, value: (spec, value), 1)
+    assert result == (rec.CITY, 1)
+
+
+@pytest.mark.parametrize('error,answer', [
+    (rec.RecordExists('taken'), wz.Conflict),
+    (rec.RecordInUse('in use'), wz.Conflict),
+    (ValueError('bad'), wz.BadRequest),
+])
+def test_call_store_turns_refusals_into_answers(error, answer):
+    def refuse(spec):
+        raise error
+
+    with pytest.raises(answer) as err:
+        places.call_store(CITY, refuse)
+    assert str(error) in err.value.description
+
+
+def test_call_store_lets_a_database_outage_through():
+    def down(spec):
+        raise dbc.DatabaseDown('down')
+
+    with pytest.raises(dbc.DatabaseDown):
+        places.call_store(CITY, down)
+
+
+def test_not_found():
+    err = places.not_found(STATE, 'zz')
+    assert isinstance(err, wz.NotFound)
+    assert err.description == "No state found with abbrev 'zz'."
+
+
+def test_rules_text_lists_the_fields_and_the_parent():
+    text = places.rules_text(CITY)
+    assert all(f'`{name}`' in text for name in rec.CITY.field_names)
+    assert '`state_abbrev` must name an existing state.' in text
+    assert 'must name' not in places.rules_text(COUNTRY)
+
+
+def test_write_docs_needs_a_key_and_documents_every_answer():
+    def handler(self):
+        return 'done'
+
+    wrapped = places.write_docs(handler, HTTPStatus.CREATED, 'Made', None,
+                                (HTTPStatus.CONFLICT, 'Taken'))
+    assert set(wrapped.__apidoc__['responses']) == {
+        '201', '401', '409', '503'}
+    with ep.app.test_request_context(headers=KEYED):
+        assert wrapped(None) == 'done'
+    with ep.app.test_request_context():
+        with pytest.raises(wz.Unauthorized):
+            wrapped(None)
+
+
+def test_list_resource_builds_get_and_post():
+    resource = places.list_resource(CITY, models.CITY, None, None)
+    assert issubclass(resource, Resource)
+    assert resource.__name__ == 'CityCollection'
+    assert resource.get.__doc__.startswith(
+        'Return every city, keyed on city_id')
+    assert set(resource.get.__apidoc__['params']) == {'state', 'name'}
+    assert 'security' in resource.post.__apidoc__
+
+
+def test_item_resource_builds_the_four_item_methods():
+    resource = places.item_resource(STATE, models.STATE, models.STATE_PATCH,
+                                    None, None)
+    assert resource.__name__ == 'StateItem'
+    assert {'get', 'put', 'patch', 'delete'} <= set(vars(resource))
+    assert 'security' not in resource.get.__apidoc__
+    for method in ('put', 'patch', 'delete'):
+        assert 'security' in getattr(resource, method).__apidoc__
+
+
+def test_add_routes_registers_both_routes_and_their_models(monkeypatch):
+    app = Flask('add-routes-test')
+    fresh = Api(app)
+    monkeypatch.setattr(places, 'api', fresh)
+    monkeypatch.setattr(common, 'api', fresh)
+    places.add_routes(CITY)
+    rules = {rule.rule for rule in app.url_map.iter_rules()}
+    assert {'/cities', '/cities/<city_id>'} <= rules
+    assert {'CityList', 'CityAnswer', 'CityDeleted'} <= set(fresh.models)

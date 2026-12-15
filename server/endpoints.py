@@ -6,7 +6,7 @@ import functools
 from http import HTTPStatus
 
 from flask import Flask, request
-from flask_restx import Resource, Api  # , fields  # Namespace
+from flask_restx import Resource, Api, fields
 from flask_cors import CORS
 
 import werkzeug.exceptions as wz
@@ -15,6 +15,7 @@ import states.query as sqry
 import data.db_connect as dbc
 import data.load as data_load
 import security.api_keys as api_keys
+import server.models as models
 from geo.distance import distance_miles
 from geo.capacity import rank_venues_by_capacity
 from geo.nearest import nearest_venue
@@ -34,6 +35,7 @@ api = Api(app, authorizations={
         'name': API_KEY_HEADER,
     },
 })
+models.register(api)
 
 ENDPOINT_EP = '/endpoints'
 ENDPOINT_RESP = 'Available endpoints'
@@ -72,6 +74,55 @@ TEAM_RESP = 'Team'
 TEAMS_LEAGUE = 'league'
 BOTH_LEAGUES_EP = '/cities/both_leagues'
 BOTH_LEAGUES_RESP = 'Cities with both leagues'
+
+
+def envelope(name, key, field):
+    """
+    Document a success answer. Every one is an object with a single
+    key, one of the *_RESP names above, that holds the payload.
+    """
+    return api.model(name, {key: field})
+
+
+def fails(status, description):
+    """Document an error answer. Every one has the Error model's shape."""
+    return api.response(status.value, description, models.ERROR)
+
+
+HELLO_DOC = envelope('Hello', HELLO_RESP, fields.String(example='world'))
+ENDPOINTS_DOC = envelope('EndpointList', ENDPOINT_RESP,
+                         fields.List(fields.String(example=HELLO_EP)))
+STATES_DOC = envelope('StateList', STATES_RESP, models.MapOf(
+    models.STATE, description='States keyed on abbreviation'))
+STATE_DOC = envelope('StateAnswer', STATE_RESP, fields.Nested(models.STATE))
+COUNTRIES_DOC = envelope('CountryList', COUNTRIES_RESP, models.MapOf(
+    models.COUNTRY, description='Countries keyed on code'))
+COUNTRY_DOC = envelope('CountryAnswer', COUNTRY_RESP,
+                       fields.Nested(models.COUNTRY))
+LEAGUES_DOC = envelope('LeagueList', LEAGUES_RESP, models.MapOf(
+    models.LEAGUE, description='Leagues keyed on code'))
+LEAGUE_DOC = envelope('LeagueAnswer', LEAGUE_RESP,
+                      fields.Nested(models.LEAGUE))
+DISTANCE_DOC = envelope('Distance', DISTANCE_RESP, fields.Float(
+    example=190.69, description='Great-circle distance in miles'))
+ROAD_TRIP_DOC = envelope('RoadTripDistance', ROAD_TRIP_RESP, fields.Float(
+    example=190.69, description='Sum of the legs in miles'))
+VENUES_DOC = envelope('VenueList', VENUES_RESP, models.MapOf(
+    models.VENUE, description='Venues keyed on venue_id'))
+VENUE_DOC = envelope('VenueAnswer', VENUE_RESP, fields.Nested(models.VENUE))
+DELETED_DOC = envelope('VenueDeleted', DELETED_RESP, fields.String(
+    example='MSG', description='venue_id of the deleted venue'))
+NEAREST_DOC = envelope('NearestVenueAnswer', NEAREST_RESP, fields.Nested(
+    models.NEAREST, allow_null=True,
+    description='Null only when there are no venues'))
+BY_CAPACITY_DOC = envelope('VenuesByCapacity', BY_CAPACITY_RESP,
+                           fields.List(fields.Nested(models.VENUE)))
+TEAMS_DOC = envelope('TeamList', TEAMS_RESP, models.MapOf(
+    models.TEAM, description='Teams keyed on team_id'))
+TEAM_DOC = envelope('TeamAnswer', TEAM_RESP, fields.Nested(models.TEAM))
+BOTH_LEAGUES_DOC = envelope('CitiesWithBothLeagues', BOTH_LEAGUES_RESP,
+                            fields.List(fields.Nested(
+                                models.BOTH_LEAGUES_CITY)))
 
 
 def parse_float_args(names):
@@ -163,7 +214,8 @@ def needs_api_key(fn):
 
     documented = api.doc(security=API_KEY_AUTH)(wrapper)
     return api.response(HTTPStatus.UNAUTHORIZED.value,
-                        'Missing or unknown API key')(documented)
+                        'Missing or unknown API key',
+                        models.ERROR)(documented)
 
 
 @api.route(HELLO_EP)
@@ -172,9 +224,14 @@ class HelloWorld(Resource):
     The purpose of the HelloWorld class is to have a simple test to see if the
     app is working at all.
     """
+    @api.response(HTTPStatus.OK.value, 'Success', HELLO_DOC)
     def get(self):
         """
-        A trivial endpoint to see if the server is running.
+        Check that the server is running.
+
+        Always answers {"hello": "world"}. It reads no data, so it
+        works even when MongoDB is down, which makes it the quickest
+        way to tell a server problem from a database problem.
         """
         return {HELLO_RESP: 'world'}
 
@@ -185,9 +242,14 @@ class Endpoints(Resource):
     This class will serve as live, fetchable documentation of what endpoints
     are available in the system.
     """
+    @api.response(HTTPStatus.OK.value, 'Success', ENDPOINTS_DOC)
     def get(self):
         """
-        The `get()` method will return a sorted list of available endpoints.
+        List every URL this server answers.
+
+        Returns the route of every endpoint, sorted, with path
+        parameters in angle brackets, such as /venues/<venue_id>.
+        Includes the Swagger page's own routes.
         """
         endpoints = sorted(rule.rule for rule in api.app.url_map.iter_rules())
         return {ENDPOINT_RESP: endpoints}
@@ -198,11 +260,14 @@ class States(Resource):
     """
     The get method will return a list of all states in the database.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value, 'Service Unavailable')
+    @api.response(HTTPStatus.OK.value, 'Success', STATES_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE, 'MongoDB is not reachable')
     def get(self):
         """
-        The get method will return a list of all states in the database.
+        Return every state, keyed on its two-letter abbreviation.
+
+        Each state has its name, capital, population and area. Answers
+        503 when MongoDB is not reachable.
         """
         states = sqry.get_states()
         if states is None:
@@ -217,8 +282,8 @@ class State(Resource):
     """
     Look up a single state by its abbreviation.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'State not found')
+    @api.response(HTTPStatus.OK.value, 'Success', STATE_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'State not found')
     def get(self, abbrev):
         """
         Return a single state by its two-letter abbreviation.
@@ -238,9 +303,9 @@ class Countries(Resource):
     """
     Return the countries supported by the sports venue directory.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', COUNTRIES_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
@@ -256,9 +321,9 @@ class Leagues(Resource):
     """
     Return the sports leagues supported by the directory.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', LEAGUES_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
@@ -276,10 +341,10 @@ class Country(Resource):
     """
     Look up a single country by its code.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Country not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', COUNTRY_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Country not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, code):
         """
@@ -300,10 +365,10 @@ class League(Resource):
     """
     Look up a single league by its code.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'League not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', LEAGUE_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'League not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, code):
         """
@@ -329,9 +394,9 @@ class Distance(Resource):
     """
     Compute the great-circle distance between two coordinates.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Missing, non-numeric or out-of-range coordinate')
+    @api.response(HTTPStatus.OK.value, 'Success', DISTANCE_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Missing, non-numeric or out-of-range coordinate')
     def get(self):
         """
         Return the distance in miles between two latitude/longitude points.
@@ -352,9 +417,10 @@ class RoadTrip(Resource):
     """
     Total up the great-circle distance of a multi-venue trip.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Body is not JSON, or a venue has bad coordinates')
+    @api.expect(models.ROAD_TRIP, validate=False)
+    @api.response(HTTPStatus.OK.value, 'Success', ROAD_TRIP_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Body is not JSON, or a venue has bad coordinates')
     def post(self):
         """
         Return the total mileage of a trip through venues, in order.
@@ -385,26 +451,33 @@ class RoadTrip(Resource):
 
 
 @api.route(VENUES_EP)
-@api.doc(params={
-    'country': 'Optional country code, e.g. US or CA',
-    'state': 'Optional state/province code, e.g. NY or ON',
-    'city': 'Optional city name, e.g. Toronto',
-    'name': 'Optional partial venue name, e.g. Garden',
-})
 class Venues(Resource):
     """
     Return every NBA and MLS venue in the directory.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.doc(params={
+        'country': 'Optional country code, e.g. US or CA '
+                   '(case-insensitive)',
+        'state': 'Optional state/province code, e.g. NY or ON '
+                 '(case-insensitive)',
+        'city': 'Optional city name, e.g. Toronto (case-insensitive)',
+        'name': 'Optional part of the venue name, e.g. Garden '
+                '(case-insensitive)',
+    })
+    @api.response(HTTPStatus.OK.value, 'Success', VENUES_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
-        Return all venues loaded from the venues collection, keyed on
-        venue_id. Returns 503 when MongoDB is not reachable.
-        """
+        Return venues from the venues collection, keyed on venue_id.
 
+        With no filters, returns every venue. Each filter keeps only
+        the venues that match it, and filters combine. `name` matches
+        any part of the name; the others must match exactly. A filter
+        that matches nothing returns an empty result, not 404.
+        Returns 503 when MongoDB is not reachable.
+        """
         venues = data_load.load_venues()
         country = request.args.get('country')
 
@@ -444,13 +517,14 @@ class Venues(Resource):
 
         return {VENUES_RESP: venues}
 
-    @api.response(HTTPStatus.CREATED.value, 'Venue created')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Body is not a valid venue')
-    @api.response(HTTPStatus.CONFLICT.value,
-                  'A venue with that venue_id already exists')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.expect(models.VENUE, validate=False)
+    @api.response(HTTPStatus.CREATED.value, 'Venue created', VENUE_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Body is not a valid venue')
+    @fails(HTTPStatus.CONFLICT,
+           'A venue with that venue_id already exists')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @needs_api_key
     @unavailable_when_db_is_down
     def post(self):
@@ -485,10 +559,10 @@ class Venue(Resource):
     """
     Look up a single venue by its identifier.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', VENUE_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, venue_id):
         """
@@ -502,10 +576,10 @@ class Venue(Resource):
             raise wz.NotFound(f'No venue found with id {venue_id!r}.')
         return {VENUE_RESP: venue}
 
-    @api.response(HTTPStatus.OK.value, 'Venue deleted')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Venue deleted', DELETED_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @needs_api_key
     @unavailable_when_db_is_down
     def delete(self, venue_id):
@@ -527,13 +601,14 @@ class Venue(Resource):
             raise wz.NotFound(f'No venue found with id {venue_id!r}.')
         return {DELETED_RESP: venue_id.strip().upper()}
 
-    @api.response(HTTPStatus.OK.value, 'Venue updated')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Body is not a valid venue, or its venue_id does '
-                  'not match the path')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.expect(models.VENUE, validate=False)
+    @api.response(HTTPStatus.OK.value, 'Venue updated', VENUE_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Body is not a valid venue, or its venue_id does '
+           'not match the path')
+    @fails(HTTPStatus.NOT_FOUND, 'Venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @needs_api_key
     @unavailable_when_db_is_down
     def put(self, venue_id):
@@ -563,13 +638,14 @@ class Venue(Resource):
             raise wz.NotFound(f'No venue found with id {venue_id!r}.')
         return {VENUE_RESP: venue}
 
-    @api.response(HTTPStatus.OK.value, 'Venue updated')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'The patch is unusable, or the merged venue would '
-                  'not be valid')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.expect(models.VENUE_PATCH, validate=False)
+    @api.response(HTTPStatus.OK.value, 'Venue updated', VENUE_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'The patch is unusable, or the merged venue would '
+           'not be valid')
+    @fails(HTTPStatus.NOT_FOUND, 'Venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @needs_api_key
     @unavailable_when_db_is_down
     def patch(self, venue_id):
@@ -609,11 +685,11 @@ class NearestVenue(Resource):
     """
     Find the venue closest to a coordinate.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Missing, non-numeric or out-of-range coordinate')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', NEAREST_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Missing, non-numeric or out-of-range coordinate')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
@@ -645,11 +721,11 @@ class VenuesByCapacity(Resource):
     """
     Rank venues by seating capacity.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.BAD_REQUEST.value,
-                  'Non-numeric or non-positive limit')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', BY_CAPACITY_DOC)
+    @fails(HTTPStatus.BAD_REQUEST,
+           'Non-numeric or non-positive limit')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
@@ -683,9 +759,9 @@ class Teams(Resource):
     """
     Return the NBA and MLS teams in the directory.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', TEAMS_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
         """
@@ -714,10 +790,10 @@ class Team(Resource):
     """
     Look up a single team by its identifier.
     """
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Team not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', TEAM_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Team not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, team_id):
         """
@@ -746,16 +822,23 @@ def get_team_home_venue(team_id):
 
 
 @api.route(f'{TEAMS_EP}/<team_id>/venue')
-@api.doc(params={'team_id': 'Team identifier, e.g. NYK'})
+@api.doc(params={'team_id': 'Team identifier, e.g. NYK (case-insensitive)'})
 class TeamVenue(Resource):
     """Retrieve a team's home venue."""
 
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Team or venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', VENUE_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Team or venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, team_id):
+        """
+        Return a team's home venue.
+
+        Follows the team's venue_id to the venues collection. The id
+        is case-insensitive. Returns 404 when the team is unknown or
+        its venue is missing, and 503 when MongoDB is not reachable.
+        """
         venue = get_team_home_venue(team_id)
         return {VENUE_RESP: venue}
 
@@ -768,12 +851,20 @@ class TeamVenue(Resource):
 class TeamDistance(Resource):
     """Calculate the distance between two teams' home venues."""
 
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.NOT_FOUND.value, 'Team or venue not found')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', DISTANCE_DOC)
+    @fails(HTTPStatus.NOT_FOUND, 'Team or venue not found')
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self, team_id, other_team_id):
+        """
+        Return the distance in miles between two teams' home venues.
+
+        The great-circle distance between the two venues' coordinates,
+        as /distance computes it. Ids are case-insensitive. Returns 404
+        when either team or its venue is missing, and 503 when MongoDB
+        is not reachable.
+        """
         first = get_team_home_venue(team_id)
         second = get_team_home_venue(other_team_id)
 
@@ -789,14 +880,21 @@ class TeamDistance(Resource):
 class CitiesBothLeagues(Resource):
     """Find cities containing both NBA and MLS teams."""
 
-    @api.response(HTTPStatus.OK.value, 'Success')
-    @api.response(HTTPStatus.SERVICE_UNAVAILABLE.value,
-                  'MongoDB is not reachable')
+    @api.response(HTTPStatus.OK.value, 'Success', BOTH_LEAGUES_DOC)
+    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
+           'MongoDB is not reachable')
     @unavailable_when_db_is_down
     def get(self):
+        """
+        Return the cities that have both an NBA and an MLS team.
+
+        A team's city is its home venue's city. Each result names the
+        city, its state and country codes, and the leagues found there,
+        sorted by country, state and city. Returns 503 when MongoDB is
+        not reachable.
+        """
         teams = data_load.load_teams()
         venues = data_load.load_venues()
-
         cities = cities_with_both_leagues(teams, venues)
 
         return {BOTH_LEAGUES_RESP: cities}

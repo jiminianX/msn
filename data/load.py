@@ -9,6 +9,7 @@ matter which directory the caller runs from.
 import csv
 import os
 
+import data.cache as cache
 import data.db_connect as dbc
 from geo.distance import distance_miles
 
@@ -88,10 +89,27 @@ def load_reference_from_csv(csv_path, key, convert=None):
 
 def load_reference(collection, key, what):
     """
-    Return a reference collection from MongoDB, keyed on `key`.
+    Return a whole collection, keyed on `key`, from RAM or MongoDB.
+
+    Every collection the API serves is read through here, so each is
+    kept in the RAM cache (data/cache.py) and MongoDB is read at most
+    once per cache.TTL_SECONDS per server process. Writes to a
+    collection must call cache.invalidate() with its name.
 
     `what` names the data in the error, so a 503 says which endpoint
     could not be served.
+
+    Raises:
+        dbc.DatabaseDown: when MongoDB is not reachable and the
+            collection is not in the cache.
+    """
+    return cache.get_or_load(
+        collection, lambda: read_collection(collection, key, what))
+
+
+def read_collection(collection, key, what):
+    """
+    Read a whole collection from MongoDB, keyed on `key`.
 
     Raises:
         dbc.DatabaseDown: when MongoDB is not reachable.
@@ -221,13 +239,13 @@ def load_teams():
     broken" produce identical responses, so a passing request proves
     nothing about the database.
 
+    Kept in RAM for up to cache.TTL_SECONDS; see load_reference().
+
     Raises:
-        dbc.DatabaseDown: when MongoDB is not reachable.
+        dbc.DatabaseDown: when MongoDB is not reachable and the
+            collection is not in the cache.
     """
-    if not dbc.is_db_up():
-        raise dbc.DatabaseDown(
-            'MongoDB is not reachable; team data is unavailable.')
-    return dbc.read_dict(TEAMS_COLLECTION, TEAM_ID)
+    return load_reference(TEAMS_COLLECTION, TEAM_ID, 'team')
 
 
 def get_team(team_id):
@@ -336,13 +354,13 @@ def load_venues():
     database and a real outage would look like a healthy API serving
     stale file data.
 
+    Kept in RAM for up to cache.TTL_SECONDS; see load_reference().
+
     Raises:
-        dbc.DatabaseDown: when MongoDB is not reachable.
+        dbc.DatabaseDown: when MongoDB is not reachable and the
+            collection is not in the cache.
     """
-    if not dbc.is_db_up():
-        raise dbc.DatabaseDown(
-            'MongoDB is not reachable; venue data is unavailable.')
-    return dbc.read_dict(VENUES_COLLECTION, VENUE_ID)
+    return load_reference(VENUES_COLLECTION, VENUE_ID, 'venue')
 
 
 def get_venue(venue_id):
@@ -446,6 +464,7 @@ def create_venue(payload):
         raise VenueExists(
             f'a venue with id {record[VENUE_ID]!r} already exists')
     dbc.create(VENUES_COLLECTION, dict(record))
+    cache.invalidate(VENUES_COLLECTION)
     return record
 
 
@@ -503,6 +522,7 @@ def update_venue(venue_id, payload):
     # through this API can carry an extra one, because
     # validated_venue() refuses unknown fields.
     dbc.update(VENUES_COLLECTION, {VENUE_ID: target}, dict(record))
+    cache.invalidate(VENUES_COLLECTION)
     return record
 
 
@@ -612,6 +632,7 @@ def patch_venue(venue_id, payload):
         return None
     record = merged_venue(existing, payload)
     dbc.update(VENUES_COLLECTION, {VENUE_ID: target}, dict(record))
+    cache.invalidate(VENUES_COLLECTION)
     return record
 
 
@@ -643,4 +664,5 @@ def delete_venue(venue_id):
             'MongoDB is not reachable; the venue was not deleted.')
     removed = dbc.delete(VENUES_COLLECTION,
                          {VENUE_ID: venue_id.strip().upper()})
+    cache.invalidate(VENUES_COLLECTION)
     return removed > 0

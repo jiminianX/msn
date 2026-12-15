@@ -1,5 +1,6 @@
 import pytest
 
+import data.cache as cache
 import data.db_connect as dbc
 import data.load as ld
 
@@ -376,7 +377,9 @@ def test_load_venues_can_be_read_twice(mongo_venues):
     stored state, the second call would fail -- so this pins that
     reading is not destructive.
     """
-    assert ld.load_venues() == ld.load_venues()
+    first = ld.load_venues()
+    cache.clear()
+    assert ld.load_venues() == first
 
 
 def test_load_venues_raises_when_the_database_is_down(mongo_down):
@@ -1213,3 +1216,153 @@ def test_load_reference_names_the_data_when_the_database_is_down(
         mongo_down):
     with pytest.raises(dbc.DatabaseDown, match='country data'):
         ld.load_reference(ld.COUNTRIES_COLLECTION, ld.CODE, 'country')
+
+
+# The RAM cache: what the loaders keep, and when they read MongoDB again.
+
+LOADERS = [
+    ('load_countries', ld.COUNTRIES_COLLECTION),
+    ('load_leagues', ld.LEAGUES_COLLECTION),
+    ('load_teams', ld.TEAMS_COLLECTION),
+    ('load_venues', ld.VENUES_COLLECTION),
+]
+
+
+@pytest.fixture
+def mongo_all(monkeypatch):
+    """Every collection the API serves, seeded from the CSV files."""
+    return install_store(monkeypatch, {
+        ld.COUNTRIES_COLLECTION: as_documents(
+            ld.load_countries_from_csv().values()),
+        ld.LEAGUES_COLLECTION: as_documents(
+            ld.load_leagues_from_csv().values()),
+        ld.TEAMS_COLLECTION: as_documents(
+            ld.load_teams_from_csv().values()),
+        ld.VENUES_COLLECTION: as_documents(
+            ld.load_venues_from_csv().values()),
+    })
+
+
+@pytest.fixture
+def db_reads(monkeypatch):
+    """Record each whole-collection read, by collection name."""
+    reads = []
+    real_read = dbc.read_dict
+
+    def counting_read(collection, *args, **kwargs):
+        reads.append(collection)
+        return real_read(collection, *args, **kwargs)
+
+    monkeypatch.setattr(dbc, 'read_dict', counting_read)
+    return reads
+
+
+@pytest.fixture
+def pings(monkeypatch):
+    """Record each check that MongoDB is up."""
+    calls = []
+    real_ping = dbc.is_db_up
+
+    def counting_ping():
+        calls.append(1)
+        return real_ping()
+
+    monkeypatch.setattr(dbc, 'is_db_up', counting_ping)
+    return calls
+
+
+@pytest.fixture
+def later(monkeypatch):
+    """Call it to move the cache's clock past the TTL."""
+    now = [1000.0]
+    monkeypatch.setattr(cache, 'clock', lambda: now[0])
+
+    def move_past_ttl():
+        now[0] += cache.TTL_SECONDS
+
+    return move_past_ttl
+
+
+@pytest.mark.parametrize('loader,collection', LOADERS)
+def test_a_second_read_comes_from_ram(loader, collection, mongo_all,
+                                      db_reads):
+    first = getattr(ld, loader)()
+    assert getattr(ld, loader)() == first
+    assert db_reads == [collection]
+
+
+@pytest.mark.parametrize('loader,collection', LOADERS)
+def test_a_read_from_ram_does_not_ping_the_database(loader, collection,
+                                                    mongo_all, pings):
+    getattr(ld, loader)()
+    getattr(ld, loader)()
+    assert len(pings) == 1
+
+
+@pytest.mark.parametrize('loader,collection', LOADERS)
+def test_the_database_is_read_again_after_the_ttl(loader, collection,
+                                                  mongo_all, db_reads,
+                                                  later):
+    getattr(ld, loader)()
+    later()
+    getattr(ld, loader)()
+    assert db_reads == [collection, collection]
+
+
+def test_cached_data_is_served_while_the_database_is_down_until_the_ttl(
+        mongo_all, monkeypatch, later):
+    ld.load_venues()
+    monkeypatch.setattr(dbc, 'is_db_up', lambda: False)
+    assert len(ld.load_venues()) == VENUE_COUNT
+    later()
+    with pytest.raises(dbc.DatabaseDown):
+        ld.load_venues()
+
+
+def test_a_down_database_is_not_cached(mongo_all, monkeypatch):
+    monkeypatch.setattr(dbc, 'is_db_up', lambda: False)
+    with pytest.raises(dbc.DatabaseDown):
+        ld.load_venues()
+    monkeypatch.undo()
+    install_store(monkeypatch, {ld.VENUES_COLLECTION: as_documents(
+        ld.load_venues_from_csv().values())})
+    assert len(ld.load_venues()) == VENUE_COUNT
+
+
+def test_get_venue_uses_the_cache(mongo_all, db_reads):
+    ld.get_venue('MSG')
+    ld.get_venue('BARCLAYS')
+    assert db_reads == [ld.VENUES_COLLECTION]
+
+
+def test_a_created_venue_is_served_at_once(mongo_all):
+    ld.load_venues()
+    ld.create_venue(a_venue())
+    assert 'YANKEE' in ld.load_venues()
+
+
+def test_a_replaced_venue_is_served_at_once(mongo_all):
+    ld.load_venues()
+    msg = dict(ld.load_venues_from_csv()['MSG'], capacity=12345)
+    ld.update_venue('MSG', msg)
+    assert ld.load_venues()['MSG']['capacity'] == 12345
+
+
+def test_a_patched_venue_is_served_at_once(mongo_all):
+    ld.load_venues()
+    ld.patch_venue('MSG', {'capacity': 12345})
+    assert ld.get_venue('MSG')['capacity'] == 12345
+
+
+def test_a_deleted_venue_is_gone_at_once(mongo_all):
+    ld.load_venues()
+    assert ld.delete_venue('MSG')
+    assert ld.get_venue('MSG') is None
+
+
+def test_a_venue_write_leaves_the_other_collections_cached(mongo_all,
+                                                           db_reads):
+    ld.load_teams()
+    ld.patch_venue('MSG', {'capacity': 12345})
+    ld.load_teams()
+    assert db_reads.count(ld.TEAMS_COLLECTION) == 1

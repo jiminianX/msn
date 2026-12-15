@@ -5,7 +5,9 @@ export PYLINTFLAGS = --exclude=__main__.py
 export CLOUD_MONGO = 0
 
 PYTHONFILES = $(shell ls *.py 2>/dev/null) $(shell ls tests/*.py 2>/dev/null)
-PYTESTFLAGS = -vv --verbose --cov-branch --cov-report term-missing --tb=short -W ignore::FutureWarning
+# Each package must keep at least this much of its code covered by tests.
+COV_MIN ?= 95
+PYTESTFLAGS = -vv --verbose --cov-branch --cov-report term-missing --cov-config=../setup.cfg --cov-fail-under=$(COV_MIN) --tb=short -W ignore::FutureWarning
 
 MAIL_METHOD = api
 

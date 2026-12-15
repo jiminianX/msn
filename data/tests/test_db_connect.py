@@ -333,3 +333,51 @@ def test_connect_db_sets_an_explicit_timeout(fake_mongo):
     assert created.kwargs['serverSelectionTimeoutMS'] == (
         dbc.SERVER_SELECTION_TIMEOUT_MS)
     assert dbc.SERVER_SELECTION_TIMEOUT_MS < 30000
+
+
+# --- cloud_uri, called directly --------------------------------------
+
+
+@pytest.fixture
+def atlas_vars(monkeypatch):
+    monkeypatch.setenv(dbc.MONGO_HOST_VAR, 'cluster0.abc12.mongodb.net')
+    monkeypatch.setenv(dbc.MONGO_USER_VAR, 'msn-app')
+    monkeypatch.setenv(dbc.MONGO_PASSWD_VAR, 'pw')
+
+
+def test_cloud_uri_uses_the_srv_scheme_and_atlas_options(atlas_vars):
+    uri = dbc.cloud_uri()
+    assert uri.startswith('mongodb+srv://')
+    assert uri.endswith('@cluster0.abc12.mongodb.net/'
+                        '?retryWrites=true&w=majority')
+
+
+def test_cloud_uri_escapes_the_user_as_well(atlas_vars, monkeypatch):
+    monkeypatch.setenv(dbc.MONGO_USER_VAR, 'team@msn')
+    assert 'team%40msn:' in dbc.cloud_uri()
+
+
+@pytest.mark.parametrize('missing', [
+    dbc.MONGO_HOST_VAR, dbc.MONGO_USER_VAR, dbc.MONGO_PASSWD_VAR,
+])
+def test_cloud_uri_names_only_the_missing_variable(
+        atlas_vars, monkeypatch, missing):
+    monkeypatch.delenv(missing)
+    with pytest.raises(ValueError) as err:
+        dbc.cloud_uri()
+    named = [name for name in (dbc.MONGO_HOST_VAR, dbc.MONGO_USER_VAR,
+                               dbc.MONGO_PASSWD_VAR)
+             if name in str(err.value)]
+    assert named == [missing]
+
+
+def test_cloud_uri_treats_an_empty_variable_as_missing(
+        atlas_vars, monkeypatch):
+    monkeypatch.setenv(dbc.MONGO_PASSWD_VAR, '')
+    with pytest.raises(ValueError):
+        dbc.cloud_uri()
+
+
+def test_read_can_keep_the_id_as_a_string(fake_mongo):
+    assert dbc.read('venues', no_id=False) == [
+        {dbc.MONGO_ID: '1', 'venue_id': 'MSG'}]

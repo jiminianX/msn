@@ -66,3 +66,8 @@ def test_invalid_venue_coordinates():
 
     with pytest.raises(ValueError):
         nearest_venue(40.75, -73.99, venues)
+
+
+def test_every_venue_must_be_a_dictionary():
+    with pytest.raises(ValueError, match='dictionary'):
+        nearest_venue(40.0, -74.0, ['Madison Square Garden'])

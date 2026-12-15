@@ -3,6 +3,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Written by rebuild.sh on the server: the commit that is deployed.
+VERSION
+
 # virtual env
 geodata2026-venv
 

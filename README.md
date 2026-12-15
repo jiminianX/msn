@@ -4,7 +4,7 @@
 
 A directory of all 60 NBA and MLS teams and the venues they play in. It has two parts:
 
-- **A REST API**, built with Flask and MongoDB. It looks up venues and teams, and answers geographic questions such as which venue is nearest, how far apart two teams play, and which cities have a team in both leagues.
+- **A REST API**, built with Flask and MongoDB. It keeps related collections of countries, states, cities, venues, teams and leagues, with create, read, update and delete for the places and the venues. It also answers geographic questions such as which venue is nearest, how far apart two teams play, and which cities have a team in both leagues.
 - **A web page**, built with React, that shows each venue and its team. You can search by venue, city or team, and filter by league.
 
 The project covers teams and venues, not live scores or game statistics.
@@ -21,11 +21,10 @@ The project covers teams and venues, not live scores or game statistics.
 
 | Folder | Contents |
 |--------|----------|
-| `server/` | The Flask endpoints, and the Swagger models that describe their requests and responses. |
-| `data/` | The database code, the CSV files and the script that loads them. |
+| `server/` | The Flask endpoints: `places.py` for countries, states and cities, `endpoints.py` for the rest, `common.py` for what they share, and `models.py` for the Swagger models. |
+| `data/` | The database code, the CSV files, the script that loads them, the RAM cache, and `records.py`, which checks and stores countries, states and cities. |
 | `geo/` | Distance, nearest venue, capacity ranking, road trips and shared cities. |
 | `security/` | The API keys that protect changes to the data. |
-| `states/` | State data. |
 | `frontend/` | The React web page. |
 | `docs/` | The [data model](docs/DATA_MODEL.md) and MongoDB setup notes. |
 
@@ -46,7 +45,28 @@ Path lookups and filters ignore case. Filters are optional and can be combined.
 | GET | `/venues/nearest?lat=&lon=` | Returns the venue closest to a coordinate, and its distance in miles. |
 | GET | `/venues/by_capacity?state=&country=&limit=` | Ranks venues by capacity, largest first. |
 
-**Teams and cities**
+**Countries, states and cities**
+
+Each works the same way. Creating, changing or deleting needs a key.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/countries` | Lists the countries, keyed on `code`. |
+| GET | `/states?country=` | Lists the 50 states, DC, Puerto Rico and three Canadian provinces, keyed on `abbrev`. |
+| GET | `/cities?state=&name=` | Lists the 50 cities with a venue, keyed on `city_id`, such as `TORONTO_ON`. `name` matches part of a name. |
+| GET | `/countries/<code>`, `/states/<abbrev>`, `/cities/<city_id>` | Returns one, e.g. `/cities/TORONTO_ON`. |
+| POST | `/countries`, `/states`, `/cities` | Creates one. Every field in the [data model](docs/DATA_MODEL.md) is required and no others are accepted. Returns 201, or 409 if the key is taken. **Needs a key.** |
+| PUT | `/<collection>/<key>` | Replaces one. The key in the body must match the path. **Needs a key.** |
+| PATCH | `/<collection>/<key>` | Changes only the fields you send. The key cannot change. **Needs a key.** |
+| DELETE | `/<collection>/<key>` | Deletes one. **Needs a key.** |
+
+The collections are related, and the API keeps them consistent:
+
+- A state's `country_code` must name a country, and a city's `state_abbrev` must name a state.
+- A country with states, a state with cities or venues, or a city with venues cannot be deleted: that returns 409.
+- For the same reason, a city that has venues cannot be renamed or moved to another state, and a state with venues cannot move to another country.
+
+**Teams**
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -63,13 +83,11 @@ Path lookups and filters ignore case. Filters are optional and can be combined.
 | GET | `/distance?lat1=&lon1=&lat2=&lon2=` | Returns the great-circle distance in miles between two points. |
 | POST | `/road_trip` | Totals the mileage of a trip through a JSON list of venues, in order. Stores nothing, so it needs no key. |
 
-**Reference data and utilities**
+**Leagues and utilities**
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/countries`, `/countries/<code>` | Lists the countries, or returns one by its two-letter code. |
 | GET | `/leagues`, `/leagues/<code>` | Lists the leagues, or returns one, e.g. `/leagues/NBA`. |
-| GET | `/states`, `/states/<abbrev>` | Lists the states, or returns one by its two-letter abbreviation. |
 | GET | `/hello` | Returns a greeting, to check that the API is running. |
 | GET | `/endpoints` | Lists the available endpoints. |
 | GET | `/swagger.json` | Returns the API's Swagger specification. |
@@ -81,12 +99,12 @@ Path lookups and filters ignore case. Filters are optional and can be combined.
 | 400 | A parameter or the request body is missing or invalid. |
 | 401 | The request needs an API key, and the key is missing or unknown. See [API Keys](#api-keys). |
 | 404 | Nothing has that id or code. A filter that matches nothing returns an empty result instead. |
-| 409 | A venue with that `venue_id` already exists. |
+| 409 | A record with that key already exists, or other records still refer to the one being deleted or changed. |
 | 503 | MongoDB is unreachable, or the server has no API keys set up. |
 
 **Current limitations**
 
-- `/states` returns three sample states written in the code. Countries, leagues, teams and venues come from MongoDB.
+- Venues are not yet checked against the cities, states and countries collections when they are created or changed.
 - Team and venue details were checked in December 2026. Teams move and venues are renamed, so the CSV files in `data/` need an update from time to time.
 
 ## Prerequisites
@@ -157,8 +175,10 @@ make seed
 Expected output:
 
 ```
-venues: 60 records
 countries: 2 records
+states: 55 records
+cities: 50 records
+venues: 60 records
 leagues: 2 records
 teams: 60 records
 ```
@@ -187,9 +207,9 @@ The Swagger UI is accessible at the root URL. Every endpoint there has a summary
 
 ## Caching
 
-The API keeps each collection (countries, leagues, teams and venues) in RAM for 60 seconds, in [data/cache.py](data/cache.py). Within that time a request is answered without reading MongoDB. After it, the next request reads the collection again.
+The API keeps each collection (countries, states, cities, leagues, teams and venues) in RAM for 60 seconds, in [data/cache.py](data/cache.py). Within that time a request is answered without reading MongoDB. After it, the next request reads the collection again.
 
-- **Changes through the API show at once.** Every venue POST, PUT, PATCH and DELETE clears the venue cache.
+- **Changes through the API show at once.** Every POST, PUT, PATCH and DELETE clears the cache of the collection it changed.
 - **Changes made elsewhere show within 60 seconds,** such as seeding or editing MongoDB directly.
 - **Each server process has its own cache.** If PythonAnywhere runs more than one, a process that did not handle a write can serve the old venue data for up to 60 seconds.
 - **If MongoDB goes down,** data read in the last 60 seconds is still served. After that, requests return 503 as before. A failed read is never cached.
@@ -210,7 +230,7 @@ Then open http://localhost:5173. The page uses the API at `http://localhost:8000
 
 ## API Keys
 
-Reading is open to everyone. Creating, changing or deleting a venue (`POST`, `PUT`, `PATCH` and `DELETE` on `/venues`) needs a key in the `X-API-Key` header:
+Reading is open to everyone. Creating, changing or deleting a country, state, city or venue (`POST`, `PUT`, `PATCH` and `DELETE`) needs a key in the `X-API-Key` header:
 
 ```bash
 curl -X PATCH https://jojimi.pythonanywhere.com/venues/MSG \
@@ -234,7 +254,7 @@ For the API, this runs flake8 and pytest on every Python package:
 make all_tests
 ```
 
-Each package must keep at least 95% of its code covered by tests, or the run fails. `states/` is exempt until it is replaced by states stored in MongoDB.
+Each package must keep at least 95% of its code covered by tests, or the run fails.
 
 For the web page:
 
@@ -263,7 +283,7 @@ If any of the last three is missing, the server reports which ones. To load the 
 python -m data.seed
 ```
 
-Do not use `make seed` for this: it always loads the local database. Seeding overwrites any change made through the API to a venue that is in the CSV. The live API shows the seeded data within 60 seconds, once its [cache](#caching) expires.
+Do not use `make seed` for this: it always loads the local database. Seeding overwrites any change made through the API to a record that is in a CSV, but leaves records created through the API alone. The live API shows the seeded data within 60 seconds, once its [cache](#caching) expires.
 
 ## Deploying the API to PythonAnywhere
 
@@ -295,7 +315,7 @@ The API connects to MongoDB over a non-HTTP connection, which PythonAnywhere all
 
 ### Automatic deploys
 
-Merging to `master` deploys the API. After the Python and web page tests pass, the `deploy` job in [main.yml](.github/workflows/main.yml) runs [deploy.sh](deploy.sh), which pulls `master` on PythonAnywhere, installs any new packages and restarts the web app. Then it checks that `/hello` answers. Pull requests never deploy. To deploy again without a change, run the **Demo CI/CD** workflow on `master` from the **Actions** tab.
+Merging to `master` deploys the API. After the Python and web page tests pass, the `deploy` job in [main.yml](.github/workflows/main.yml) runs [deploy.sh](deploy.sh), which pulls `master` on PythonAnywhere, installs any new packages and restarts the web app. It records the deployed commit in a `VERSION` file, and every answer from the API names it in the `X-App-Version` header. The job then waits, for up to two minutes, until the live API names the new commit, so a passing deploy means the new code is answering. Pull requests never deploy. To deploy again without a change, run the **Demo CI/CD** workflow on `master` from the **Actions** tab.
 
 The job logs in to PythonAnywhere with an SSH key that is used only for deploys. To set it up, once, run this on your own computer:
 

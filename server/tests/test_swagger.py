@@ -13,6 +13,7 @@ from http import HTTPStatus
 import pytest
 
 import data.load as data_load
+import data.records as rec
 import server.endpoints as ep
 
 TEST_CLIENT = ep.app.test_client()
@@ -33,11 +34,12 @@ OPERATIONS = [
 OPERATION_IDS = [f'{method.upper()} {path}'
                  for path, method, _ in OPERATIONS]
 
-# Operations that change stored data, so they need an API key.
+# Operations that change stored data, so they need an API key. Every
+# POST does, except /road_trip, which only computes a distance.
 WRITES = [
     (path, method, spec) for path, method, spec in OPERATIONS
     if method in ('put', 'patch', 'delete')
-    or (method == 'post' and path == ep.VENUES_EP)
+    or (method == 'post' and path != ep.ROAD_TRIP_EP)
 ]
 
 
@@ -172,8 +174,20 @@ def test_venue_patch_model_has_every_field_and_requires_none():
     assert not patch.get('required')
 
 
+@pytest.mark.parametrize('model,spec', [
+    ('Country', rec.COUNTRY), ('State', rec.STATE), ('City', rec.CITY),
+])
+def test_place_models_document_every_field_as_required(model, spec):
+    assert list(DEFINITIONS[model]['properties']) == list(spec.field_names)
+    assert sorted(DEFINITIONS[model]['required']) == sorted(
+        spec.field_names)
+    assert not DEFINITIONS[f'{model}Patch'].get('required')
+
+
 @pytest.mark.parametrize('model,csv_path', [
     ('Country', data_load.COUNTRIES_CSV),
+    ('State', rec.STATE.csv_path),
+    ('City', rec.CITY.csv_path),
     ('League', data_load.LEAGUES_CSV),
     ('Team', data_load.TEAMS_CSV),
     ('Venue', data_load.VENUES_CSV),
@@ -206,6 +220,8 @@ SAMPLE_REQUESTS = [
     ('/endpoints', 'get', ep.ENDPOINT_EP, None),
     ('/states', 'get', ep.STATES_EP, None),
     ('/states/{abbrev}', 'get', '/states/AL', None),
+    ('/cities', 'get', '/cities?state=on', None),
+    ('/cities/{city_id}', 'get', '/cities/TORONTO_ON', None),
     ('/countries', 'get', ep.COUNTRIES_EP, None),
     ('/countries/{code}', 'get', '/countries/US', None),
     ('/leagues', 'get', ep.LEAGUES_EP, None),

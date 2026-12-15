@@ -15,7 +15,8 @@ Storage has its own coverage, so nothing is lost:
   * `data/tests/test_db_connect.py` -- the probe and the CRUD helpers
   * `data/tests/test_load.py` -- the Mongo-backed loader
   * `data/tests/test_seed.py` -- the seeder
-  * `states/tests/test_fancier.py` -- a real round trip, with
+  * `data/tests/test_records.py` -- countries, states and cities
+  * `data/tests/test_integration.py` -- a real round trip, with
     RUN_DB_INTEGRATION=1
 
 The unavailable paths are still tested in this package. The 503 tests
@@ -24,7 +25,7 @@ why the seams are patched rather than the database faked wholesale.
 
 Setting RUN_DB_INTEGRATION=1 makes the fixture step aside, so the same
 suite runs end to end against a real seeded database. That flag is the
-one `states/tests/test_fancier.py` already uses.
+one `data/tests/test_integration.py` uses.
 """
 import os
 
@@ -32,8 +33,9 @@ import pytest
 
 import data.cache as cache
 import data.load as data_load
+import data.records as rec
 import security.api_keys as ak
-import states.query as sqry
+from data.tests.fake_mongo import as_documents, install_store
 
 INTEGRATION_ENV = 'RUN_DB_INTEGRATION'
 TEST_API_KEY = 'test-only-key'
@@ -59,7 +61,14 @@ def api_key_configured(monkeypatch):
 @pytest.fixture(autouse=True)
 def database_available(monkeypatch):
     """
-    Report the database as up and serve venues and teams from the CSV.
+    Serve every collection from an in-memory database seeded from the
+    CSV files, and serve venues, teams and leagues straight from the
+    CSV.
+
+    The countries, states and cities endpoints run their real read and
+    write code against the in-memory database (data/tests/fake_mongo.py),
+    so their tests cover data/records.py end to end. A write in one test
+    is gone in the next, since each test gets a fresh database.
 
     `get_venue()` and `get_team()` resolve `load_venues` and
     `load_teams` through the module namespace at call time, so
@@ -68,12 +77,16 @@ def database_available(monkeypatch):
     """
     if os.getenv(INTEGRATION_ENV) == '1':
         return
-    monkeypatch.setattr(sqry, 'is_db_up', lambda: True)
+    install_store(monkeypatch, {
+        spec.collection: as_documents(rec.load_from_csv(spec).values())
+        for spec in (rec.COUNTRY, rec.STATE, rec.CITY)
+    } | {
+        data_load.VENUES_COLLECTION: as_documents(
+            data_load.load_venues_from_csv().values()),
+    })
     monkeypatch.setattr(data_load, 'load_venues',
                         data_load.load_venues_from_csv)
     monkeypatch.setattr(data_load, 'load_teams',
                         data_load.load_teams_from_csv)
-    monkeypatch.setattr(data_load, 'load_countries',
-                        data_load.load_countries_from_csv)
     monkeypatch.setattr(data_load, 'load_leagues',
                         data_load.load_leagues_from_csv)

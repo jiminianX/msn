@@ -1,52 +1,41 @@
 """
-This is the file containing all of the endpoints for our flask app.
-The endpoint called `endpoints` will return all available endpoints.
+The venue, team, league and distance endpoints, plus /hello and
+/endpoints. Countries, states and cities are in server/places.py, and
+what every endpoint shares is in server/common.py.
+
+Import the app from here: `from server.endpoints import app`. Importing
+this module registers every route, including the ones in places.py.
 """
-import functools
 from http import HTTPStatus
 
-from flask import Flask, request
-from flask_restx import Resource, Api, fields
-from flask_cors import CORS
+from flask import request
+from flask_restx import Resource, fields
 
 import werkzeug.exceptions as wz
 
-import states.query as sqry
-import data.db_connect as dbc
+import data.db_connect as dbc  # noqa: F401 (tests reach it as ep.dbc)
 import data.load as data_load
-import security.api_keys as api_keys
 import server.models as models
+import server.places  # noqa: F401 (registers the place routes)
+from server.common import (  # noqa: F401 (re-exported for callers)
+    API_KEY_AUTH, API_KEY_HEADER, api, app, envelope, fails,
+    needs_api_key, parse_float_args, parse_int_arg,
+    unavailable_when_db_is_down,
+)
+from server.places import (  # noqa: F401 (re-exported for callers)
+    CITIES_EP, COUNTRIES_EP, COUNTRIES_RESP, COUNTRY_RESP, STATES_EP,
+    STATES_RESP, STATE_RESP,
+)
 from geo.distance import distance_miles
 from geo.capacity import rank_venues_by_capacity
 from geo.nearest import nearest_venue
 from geo.road_trip import road_trip_miles
 from geo.cities import cities_with_both_leagues
 
-app = Flask(__name__)
-CORS(app)
-
-API_KEY_HEADER = 'X-API-Key'
-API_KEY_AUTH = 'apikey'
-# Gives the Swagger page an Authorize button for entering a key.
-api = Api(app, authorizations={
-    API_KEY_AUTH: {
-        'type': 'apiKey',
-        'in': 'header',
-        'name': API_KEY_HEADER,
-    },
-})
-models.register(api)
-
 ENDPOINT_EP = '/endpoints'
 ENDPOINT_RESP = 'Available endpoints'
 HELLO_EP = '/hello'
 HELLO_RESP = 'hello'
-STATES_EP = '/states'
-STATES_RESP = 'States:'
-STATE_RESP = 'State'
-COUNTRIES_EP = '/countries'
-COUNTRIES_RESP = 'Countries'
-COUNTRY_RESP = 'Country'
 LEAGUES_EP = '/leagues'
 LEAGUES_RESP = 'Leagues'
 LEAGUE_RESP = 'League'
@@ -72,33 +61,13 @@ TEAMS_EP = '/teams'
 TEAMS_RESP = 'Teams'
 TEAM_RESP = 'Team'
 TEAMS_LEAGUE = 'league'
-BOTH_LEAGUES_EP = '/cities/both_leagues'
+BOTH_LEAGUES_EP = f'{CITIES_EP}/both_leagues'
 BOTH_LEAGUES_RESP = 'Cities with both leagues'
-
-
-def envelope(name, key, field):
-    """
-    Document a success answer. Every one is an object with a single
-    key, one of the *_RESP names above, that holds the payload.
-    """
-    return api.model(name, {key: field})
-
-
-def fails(status, description):
-    """Document an error answer. Every one has the Error model's shape."""
-    return api.response(status.value, description, models.ERROR)
 
 
 HELLO_DOC = envelope('Hello', HELLO_RESP, fields.String(example='world'))
 ENDPOINTS_DOC = envelope('EndpointList', ENDPOINT_RESP,
                          fields.List(fields.String(example=HELLO_EP)))
-STATES_DOC = envelope('StateList', STATES_RESP, models.MapOf(
-    models.STATE, description='States keyed on abbreviation'))
-STATE_DOC = envelope('StateAnswer', STATE_RESP, fields.Nested(models.STATE))
-COUNTRIES_DOC = envelope('CountryList', COUNTRIES_RESP, models.MapOf(
-    models.COUNTRY, description='Countries keyed on code'))
-COUNTRY_DOC = envelope('CountryAnswer', COUNTRY_RESP,
-                       fields.Nested(models.COUNTRY))
 LEAGUES_DOC = envelope('LeagueList', LEAGUES_RESP, models.MapOf(
     models.LEAGUE, description='Leagues keyed on code'))
 LEAGUE_DOC = envelope('LeagueAnswer', LEAGUE_RESP,
@@ -123,99 +92,6 @@ TEAM_DOC = envelope('TeamAnswer', TEAM_RESP, fields.Nested(models.TEAM))
 BOTH_LEAGUES_DOC = envelope('CitiesWithBothLeagues', BOTH_LEAGUES_RESP,
                             fields.List(fields.Nested(
                                 models.BOTH_LEAGUES_CITY)))
-
-
-def parse_float_args(names):
-    """
-    Read the named query parameters as floats, in the order given.
-
-    Raises BadRequest (400) naming every missing parameter, or when a
-    value cannot be parsed as a number. Range checks are left to the
-    caller, since what counts as valid depends on the parameter.
-    """
-    missing = [name for name in names if name not in request.args]
-    if missing:
-        raise wz.BadRequest(
-            f'Missing query parameter(s): {", ".join(missing)}.')
-    try:
-        return [float(request.args[name]) for name in names]
-    except ValueError as err:
-        raise wz.BadRequest(f'Query parameters must be numeric: {err}')
-
-
-def parse_int_arg(name):
-    """
-    Read one optional query parameter as an integer.
-
-    Returns None when the parameter is absent, which leaves the
-    underlying default in place. Raises BadRequest (400) when the value
-    is present but is not a whole number. Range checks are left to the
-    caller, which lets the geo package stay the one place that decides
-    what counts as a valid value.
-    """
-    if name not in request.args:
-        return None
-    raw = request.args[name]
-    try:
-        return int(raw)
-    except ValueError:
-        raise wz.BadRequest(
-            f'{name!r} must be a whole number, got {raw!r}.')
-
-
-def unavailable_when_db_is_down(fn):
-    """
-    Turn a DatabaseDown into a 503 Service Unavailable.
-
-    The venue endpoints all read from MongoDB and all owe the client
-    the same answer when it is not reachable. Stating the translation
-    once as a decorator keeps it off four separate method bodies and
-    keeps them from drifting apart, the same reasoning that put
-    @needs_connection in data/db_connect.py.
-
-    503 rather than 500: the request was valid and the server is fine,
-    a dependency is missing. That is also what /states already answers
-    in the same situation, so the API stays consistent.
-    """
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except dbc.DatabaseDown as err:
-            raise wz.ServiceUnavailable(str(err))
-    return wrapper
-
-
-def needs_api_key(fn):
-    """
-    Refuse the request unless it carries a valid API key.
-
-    For every endpoint that changes stored data; reads stay open. List
-    it above @unavailable_when_db_is_down, so a refused request never
-    reaches the database.
-
-    Answers 401 for a missing or unknown key. With no usable keys
-    configured it answers 503 rather than letting the write through,
-    and leaves the reason in the server log.
-    """
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            owner = api_keys.key_owner(request.headers.get(API_KEY_HEADER))
-        except api_keys.KeysNotConfigured as err:
-            app.logger.error('Write refused: %s', err)
-            raise wz.ServiceUnavailable(
-                'API keys are not set up on this server, so changes are '
-                'turned off.')
-        if owner is None:
-            raise wz.Unauthorized(
-                f'A valid {API_KEY_HEADER} header is required.')
-        return fn(*args, **kwargs)
-
-    documented = api.doc(security=API_KEY_AUTH)(wrapper)
-    return api.response(HTTPStatus.UNAUTHORIZED.value,
-                        'Missing or unknown API key',
-                        models.ERROR)(documented)
 
 
 @api.route(HELLO_EP)
@@ -255,67 +131,6 @@ class Endpoints(Resource):
         return {ENDPOINT_RESP: endpoints}
 
 
-@api.route(STATES_EP)
-class States(Resource):
-    """
-    The get method will return a list of all states in the database.
-    """
-    @api.response(HTTPStatus.OK.value, 'Success', STATES_DOC)
-    @fails(HTTPStatus.SERVICE_UNAVAILABLE, 'MongoDB is not reachable')
-    def get(self):
-        """
-        Return every state, keyed on its two-letter abbreviation.
-
-        Each state has its name, capital, population and area. Answers
-        503 when MongoDB is not reachable.
-        """
-        states = sqry.get_states()
-        if states is None:
-            raise wz.ServiceUnavailable('Database may be down.')
-        return {STATES_RESP: states}
-
-
-@api.route(f'{STATES_EP}/<abbrev>')
-@api.doc(params={'abbrev': 'Two-letter state abbreviation, e.g. AL '
-                           '(case-insensitive)'})
-class State(Resource):
-    """
-    Look up a single state by its abbreviation.
-    """
-    @api.response(HTTPStatus.OK.value, 'Success', STATE_DOC)
-    @fails(HTTPStatus.NOT_FOUND, 'State not found')
-    def get(self, abbrev):
-        """
-        Return a single state by its two-letter abbreviation.
-
-        The response holds the state's name, capital, population and area.
-        Lookup is case-insensitive; unknown abbreviations return 404.
-        """
-        state = sqry.get_state(abbrev)
-        if state is None:
-            raise wz.NotFound(f'No state found with abbreviation '
-                              f'{abbrev!r}.')
-        return {STATE_RESP: state}
-
-
-@api.route(COUNTRIES_EP)
-class Countries(Resource):
-    """
-    Return the countries supported by the sports venue directory.
-    """
-    @api.response(HTTPStatus.OK.value, 'Success', COUNTRIES_DOC)
-    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
-           'MongoDB is not reachable')
-    @unavailable_when_db_is_down
-    def get(self):
-        """
-        Return every country from the countries collection, keyed on
-        code. Returns 503 when MongoDB is not reachable.
-        """
-        countries = data_load.load_countries()
-        return {COUNTRIES_RESP: countries}
-
-
 @api.route(LEAGUES_EP)
 class Leagues(Resource):
     """
@@ -332,31 +147,6 @@ class Leagues(Resource):
         """
         leagues = data_load.load_leagues()
         return {LEAGUES_RESP: leagues}
-
-
-@api.route(f'{COUNTRIES_EP}/<code>')
-@api.doc(params={'code': 'Two-letter country code, e.g. US '
-                         '(case-insensitive)'})
-class Country(Resource):
-    """
-    Look up a single country by its code.
-    """
-    @api.response(HTTPStatus.OK.value, 'Success', COUNTRY_DOC)
-    @fails(HTTPStatus.NOT_FOUND, 'Country not found')
-    @fails(HTTPStatus.SERVICE_UNAVAILABLE,
-           'MongoDB is not reachable')
-    @unavailable_when_db_is_down
-    def get(self, code):
-        """
-        Return a single country by its two-letter code.
-
-        Lookup is case-insensitive; unknown codes return 404, and an
-        unreachable MongoDB returns 503.
-        """
-        country = data_load.get_country(code)
-        if country is None:
-            raise wz.NotFound(f'No country found with code {code!r}.')
-        return {COUNTRY_RESP: country}
 
 
 @api.route(f'{LEAGUES_EP}/<code>')

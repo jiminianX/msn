@@ -29,8 +29,8 @@ class DatabaseDown(Exception):
 
     An exception rather than a None return, deliberately. A loader that
     answers None on failure gets used as though it succeeded -- that is
-    exactly how `states/query.py` ended up calling `.items()` on None
-    and dying with an AttributeError that named nothing useful. This
+    how the old states code ended up calling `.items()` on None and
+    dying with an AttributeError that named nothing useful. This
     cannot be ignored by accident, and it carries a message the API can
     hand back with a 503.
     """
@@ -146,8 +146,8 @@ def is_db_up():
     application data and exists on every deployment.
 
     Never raises. A caller asking whether the database is up wants an
-    answer, not an exception to handle -- `states/query.py` and the
-    endpoints both branch on this, so an exception here would turn a
+    answer, not an exception to handle -- the loaders and the record
+    writes branch on this, so an exception here would turn a
     known-unavailable database into a 500.
     """
     try:

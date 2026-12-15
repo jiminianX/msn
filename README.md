@@ -231,7 +231,7 @@ npm test
 npm run lint
 ```
 
-GitHub runs both sets on every pull request.
+GitHub runs both sets on every pull request, and again on every merge to `master` before deploying.
 
 ## Using MongoDB Atlas (Cloud)
 
@@ -280,13 +280,30 @@ The API connects to MongoDB over a non-HTTP connection, which PythonAnywhere all
 4. In Atlas, under **Network Access**, allow `0.0.0.0/0`. PythonAnywhere's outbound IP addresses are not fixed.
 5. Click **Reload** on the Web tab, then open `https://YOUR_PA_USERNAME.pythonanywhere.com/venues`. If it fails, check the error log linked from the Web tab.
 
-Merging to `master` does not update the API. To deploy new code, run this on your own computer and enter the PythonAnywhere password when asked:
+### Automatic deploys
+
+Merging to `master` deploys the API. After the Python and web page tests pass, the `deploy` job in [main.yml](.github/workflows/main.yml) runs [deploy.sh](deploy.sh), which pulls `master` on PythonAnywhere, installs any new packages and restarts the web app. Then it checks that `/hello` answers. Pull requests never deploy. To deploy again without a change, run the **Demo CI/CD** workflow on `master` from the **Actions** tab.
+
+The job logs in to PythonAnywhere with an SSH key that is used only for deploys. To set it up, once, run this on your own computer:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/msn_deploy -N "" -C "msn GitHub deploy"
+ssh-copy-id -i ~/.ssh/msn_deploy.pub YOUR_PA_USERNAME@ssh.pythonanywhere.com  # asks for the PythonAnywhere password
+ssh -i ~/.ssh/msn_deploy YOUR_PA_USERNAME@ssh.pythonanywhere.com echo ok      # must print "ok" without asking for a password
+gh secret set PA_SSH_KEY --env pa_deploy < ~/.ssh/msn_deploy
+```
+
+The private key is stored only as the `PA_SSH_KEY` secret of the `pa_deploy` environment, under **Settings → Environments**. To revoke it, delete its line from `~/.ssh/authorized_keys` on PythonAnywhere.
+
+### Deploying by hand
+
+To deploy without GitHub, run this on your own computer. It asks for the PythonAnywhere password, unless your own SSH key is set up there:
 
 ```bash
 ./deploy.sh
 ```
 
-It pulls `master`, installs any new packages and restarts the web app. It is set up for the project's own account; the top of the script lists the settings to change for another one. To do the same by hand, run `git pull` in the project folder on PythonAnywhere, then click **Reload** on the Web tab.
+It is set up for the project's own account; the top of the script lists the settings to change for another one. To do the same without the script, run `git pull` in the project folder on PythonAnywhere, then click **Reload** on the Web tab.
 
 If a CSV file changed, load it into Atlas as well; see [Using MongoDB Atlas](#using-mongodb-atlas-cloud).
 

@@ -21,7 +21,7 @@ The project covers teams and venues, not live scores or game statistics.
 
 | Folder | Contents |
 |--------|----------|
-| `server/` | The Flask endpoints. |
+| `server/` | The Flask endpoints, and the Swagger models that describe their requests and responses. |
 | `data/` | The database code, the CSV files and the script that loads them. |
 | `geo/` | Distance, nearest venue, capacity ranking, road trips and shared cities. |
 | `security/` | The API keys that protect changes to the data. |
@@ -181,7 +181,9 @@ The application will be available at:
 
 http://127.0.0.1:8000
 
-The Swagger UI is accessible at the root URL.
+The Swagger UI is accessible at the root URL. Every endpoint there has a summary, a description, its parameters, the shape of its request body and of each response, and what each error means. Under **Models**, each record lists its fields with a description and an example. To send a change, click **Authorize**, enter an API key, then use **Try it out** on that endpoint.
+
+`server/tests/test_swagger.py` fails if an endpoint is missing any of these. It also sends a real request to every read endpoint and checks the answer against its documented shape, so the documentation cannot drift from the code.
 
 ## Running the Web Page
 

@@ -1214,3 +1214,18 @@ def test_a_venue_write_leaves_the_other_collections_cached(mongo_all,
     ld.patch_venue('MSG', {'capacity': 12345})
     ld.load_teams()
     assert db_reads.count(ld.TEAMS_COLLECTION) == 1
+
+
+def test_read_collection_reads_the_database_every_time(
+        mongo_all, db_reads):
+    first = ld.read_collection(ld.VENUES_COLLECTION, ld.VENUE_ID, 'venue')
+    second = ld.read_collection(ld.VENUES_COLLECTION, ld.VENUE_ID, 'venue')
+    assert first == second
+    assert len(first) == VENUE_COUNT
+    assert db_reads == [ld.VENUES_COLLECTION, ld.VENUES_COLLECTION]
+
+
+def test_read_collection_names_the_data_when_the_database_is_down(
+        mongo_down):
+    with pytest.raises(dbc.DatabaseDown, match='team data'):
+        ld.read_collection(ld.TEAMS_COLLECTION, ld.TEAM_ID, 'team')

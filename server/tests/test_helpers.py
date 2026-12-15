@@ -4,10 +4,13 @@ rather than through an endpoint.
 """
 import pytest
 import werkzeug.exceptions as wz
+from flask import Flask, Response
+from flask_restx import Api, fields
 
 import data.db_connect as dbc
 import data.load as data_load
 import security.api_keys as ak
+import server.common as common
 import server.endpoints as ep
 from server.tests.conftest import TEST_API_KEY
 
@@ -127,3 +130,17 @@ def test_get_team_home_venue_missing_venue_is_not_found(monkeypatch):
     monkeypatch.setattr(data_load, 'get_venue', lambda venue_id: None)
     with pytest.raises(wz.NotFound, match='home venue'):
         ep.get_team_home_venue('NYK')
+
+
+def test_envelope_makes_a_one_key_model(monkeypatch):
+    fresh = Api(Flask('envelope-test'))
+    monkeypatch.setattr(common, 'api', fresh)
+    model = common.envelope('Thing', 'The thing', fields.String())
+    assert list(model) == ['The thing']
+    assert fresh.models['Thing'] is model
+
+
+def test_add_version_header_names_the_running_version(monkeypatch):
+    monkeypatch.setattr(common, 'APP_VERSION', 'abc123')
+    response = common.add_version_header(Response('hi'))
+    assert response.headers[common.VERSION_HEADER] == 'abc123'

@@ -403,3 +403,120 @@ def test_remove_refuses_a_state_only_venues_refer_to(store):
 def test_remove_raises_when_the_database_is_down(db_down):
     with pytest.raises(dbc.DatabaseDown):
         rec.remove(rec.CITY, 'TORONTO_ON')
+
+
+# --- the helpers, each on its own ----------------------------------------
+
+@pytest.mark.parametrize('key,expected', [
+    (' toronto_on ', 'TORONTO_ON'), ('ny', 'NY'),
+    ('', None), ('   ', None), (None, None), (5, None),
+])
+def test_normal_key(key, expected):
+    assert rec.normal_key(key) == expected
+
+
+@pytest.mark.parametrize('kind,value,expected', [
+    ('code', ' ny ', 'NY'),
+    ('id', 'new_york_ny', 'NEW_YORK_NY'),
+    ('text', '  New York ', 'New York'),
+    ('count', 0, 0),
+    ('latitude', 45, 45.0),
+    ('longitude', -180, -180.0),
+])
+def test_checked_value_returns_the_stored_form(kind, value, expected):
+    field = rec.Field('f', kind, 'A field', None)
+    result = rec.checked_value(field, value)
+    assert result == expected
+    assert type(result) is type(expected)
+
+
+@pytest.mark.parametrize('kind,value', [
+    ('code', 'NYC'), ('id', 'NEW YORK'), ('text', ''), ('count', -1),
+    ('count', False), ('latitude', 91), ('longitude', '0'),
+])
+def test_checked_value_names_the_field_it_refuses(kind, value):
+    with pytest.raises(ValueError, match='^f must'):
+        rec.checked_value(rec.Field('f', kind, 'A field', None), value)
+
+
+def test_checked_text_limits_free_text_but_not_codes():
+    text = rec.Field('t', 'text', 'Text', None)
+    assert rec.checked_text(text, 'x' * rec.MAX_TEXT) == 'x' * rec.MAX_TEXT
+    with pytest.raises(ValueError, match='at most'):
+        rec.checked_text(text, 'x' * (rec.MAX_TEXT + 1))
+    with pytest.raises(ValueError, match='two letters'):
+        rec.checked_text(rec.Field('c', 'code', 'Code', None), 'abc')
+
+
+@pytest.mark.parametrize('kind,value', [
+    ('latitude', 90), ('latitude', -90.0), ('longitude', 180),
+])
+def test_checked_coordinate_accepts_the_limits(kind, value):
+    field = rec.Field(kind, kind, 'A coordinate', None)
+    assert rec.checked_coordinate(field, value) == float(value)
+
+
+@pytest.mark.parametrize('value', [90.0001, math.nan, True, None])
+def test_checked_coordinate_refuses(value):
+    field = rec.Field('latitude', 'latitude', 'Latitude', None)
+    with pytest.raises(ValueError, match='-90 to 90'):
+        rec.checked_coordinate(field, value)
+
+
+def test_check_known_fields():
+    rec.check_known_fields(rec.COUNTRY, {'code': 'MX'})
+    with pytest.raises(ValueError, match='unknown field.*capital, flag'):
+        rec.check_known_fields(rec.COUNTRY, {'flag': 1, 'capital': 2})
+
+
+def test_required_key():
+    assert rec.required_key(rec.STATE, ' on ') == 'ON'
+    with pytest.raises(ValueError, match='a abbrev is required'):
+        rec.required_key(rec.STATE, ' ')
+
+
+def test_ensure_db_up_passes_when_the_database_is_up(store):
+    rec.ensure_db_up(rec.CITY, 'created')
+
+
+def test_ensure_db_up_names_what_was_not_done(db_down):
+    with pytest.raises(dbc.DatabaseDown, match='city was not created'):
+        rec.ensure_db_up(rec.CITY, 'created')
+
+
+def test_check_parents(store):
+    rec.check_parents(rec.CITY, NEW_CITY)
+    rec.check_parents(rec.COUNTRY, NEW_COUNTRY)
+    with pytest.raises(ValueError, match="state_abbrev: there is no state"):
+        rec.check_parents(rec.CITY, payload(NEW_CITY, state_abbrev='AB'))
+
+
+def test_check_dependants_on_delete(store):
+    toronto = rec.load_from_csv(rec.CITY)['TORONTO_ON']
+    with pytest.raises(rec.RecordInUse, match='cannot be deleted'):
+        rec.check_dependants(rec.CITY, toronto)
+    rec.check_dependants(rec.CITY, NEW_CITY)
+
+
+def test_check_dependants_on_change_looks_only_at_changed_fields(store):
+    toronto = rec.load_from_csv(rec.CITY)['TORONTO_ON']
+    rec.check_dependants(rec.CITY, toronto, dict(toronto, population=1))
+    with pytest.raises(rec.RecordInUse, match='new name or state_abbrev'):
+        rec.check_dependants(rec.CITY, toronto, dict(toronto, name='York'))
+
+
+def test_store_change_builds_from_the_stored_record(store):
+    seen = []
+
+    def build(existing):
+        seen.append(existing)
+        return dict(existing, population=7)
+
+    record = rec.store_change(rec.CITY, 'TORONTO_ON', build)
+    assert record['population'] == 7
+    assert dbc.MONGO_ID not in seen[0]
+    assert rec.get_one(rec.CITY, 'TORONTO_ON')['population'] == 7
+
+
+def test_store_change_returns_none_for_an_unknown_key(store):
+    assert rec.store_change(rec.CITY, 'BUFFALO_NY', lambda e: e) is None

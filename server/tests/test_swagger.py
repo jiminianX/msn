@@ -11,10 +11,13 @@ import csv
 from http import HTTPStatus
 
 import pytest
+from flask import Flask
+from flask_restx import Api, fields
 
 import data.load as data_load
 import data.records as rec
 import server.endpoints as ep
+import server.models as models
 
 TEST_CLIENT = ep.app.test_client()
 SPEC = TEST_CLIENT.get('/swagger.json').get_json()
@@ -264,3 +267,28 @@ def test_errors_match_the_error_model():
     resp = TEST_CLIENT.get('/venues/NO_SUCH_VENUE')
     assert resp.status_code == HTTPStatus.NOT_FOUND
     assert schema_errors({'$ref': ERROR_REF}, resp.get_json()) == []
+
+
+def test_spec_model_follows_the_spec():
+    model = models.spec_model('SpecModelTest', rec.CITY)
+    assert list(model) == list(rec.CITY.field_names)
+    assert all(field.required for field in model.values())
+    assert isinstance(model['population'], fields.Integer)
+    assert isinstance(model['latitude'], fields.Float)
+    assert isinstance(model['city_id'], fields.String)
+    assert model['name'].description == 'City name'
+    loose = models.spec_model('SpecPatchTest', rec.CITY, required=False)
+    assert not any(field.required for field in loose.values())
+
+
+@pytest.mark.parametrize('required', [True, False])
+def test_venue_fields(required):
+    venue = models.venue_fields(required)
+    assert list(venue) == list(data_load.VENUE_FIELDS)
+    assert all(field.required is required for field in venue.values())
+
+
+def test_register_adds_every_model():
+    fresh = Api(Flask('register-test'))
+    models.register(fresh)
+    assert set(fresh.models) == {model.name for model in models.RECORDS}

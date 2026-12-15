@@ -61,3 +61,8 @@ def test_out_of_range_coordinates():
         road_trip_miles([
             {'latitude': 95.0, 'longitude': -74.0}
         ])
+
+
+def test_every_stop_must_be_a_dictionary():
+    with pytest.raises(ValueError, match='dictionary'):
+        road_trip_miles([(40.0, -74.0)])

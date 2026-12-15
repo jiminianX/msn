@@ -221,6 +221,8 @@ For the API, this runs flake8 and pytest on every Python package:
 make all_tests
 ```
 
+Each package must keep at least 95% of its code covered by tests, or the run fails. `states/` is exempt until it is replaced by states stored in MongoDB.
+
 For the web page:
 
 ```bash

@@ -1174,3 +1174,42 @@ def test_teams_and_venues_are_separate_collections(mongo_teams):
     assert teams
     assert ld.load_venues() == {}
     assert 'NYK' not in ld.load_venues()
+
+
+# --- the shared reference loaders ------------------------------------
+
+
+@pytest.fixture
+def reference_csv(tmp_path):
+    path = tmp_path / 'things.csv'
+    path.write_text('code,name,year\nB,Bee,2001\nA,Ay,1999\n')
+    return str(path)
+
+
+def test_load_reference_from_csv_keys_rows_on_the_given_field(
+        reference_csv):
+    rows = ld.load_reference_from_csv(reference_csv, 'code')
+    assert rows == {
+        'A': {'code': 'A', 'name': 'Ay', 'year': '1999'},
+        'B': {'code': 'B', 'name': 'Bee', 'year': '2001'},
+    }
+
+
+def test_load_reference_from_csv_applies_the_converter(reference_csv):
+    def typed(row):
+        return dict(row, year=int(row['year']))
+
+    rows = ld.load_reference_from_csv(reference_csv, 'code', typed)
+    assert rows['A']['year'] == 1999
+
+
+def test_load_reference_reads_the_named_collection(mongo_countries):
+    countries = ld.load_reference(ld.COUNTRIES_COLLECTION, ld.CODE,
+                                  'country')
+    assert countries == ld.load_countries_from_csv()
+
+
+def test_load_reference_names_the_data_when_the_database_is_down(
+        mongo_down):
+    with pytest.raises(dbc.DatabaseDown, match='country data'):
+        ld.load_reference(ld.COUNTRIES_COLLECTION, ld.CODE, 'country')

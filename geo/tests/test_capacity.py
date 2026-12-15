@@ -128,3 +128,37 @@ def test_capacity_limit_with_state(sample_venues):
 def test_invalid_capacity_limit(invalid_limit):
     with pytest.raises(ValueError):
         rank_venues_by_capacity([], limit=invalid_limit)
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'state_code': 36}, {'country_code': ['US']},
+])
+def test_filter_codes_must_be_text(sample_venues, kwargs):
+    with pytest.raises(ValueError):
+        rank_venues_by_capacity(sample_venues, **kwargs)
+
+
+def test_every_venue_must_be_a_dictionary():
+    with pytest.raises(ValueError, match='dictionary'):
+        rank_venues_by_capacity(['Arena A'])
+
+
+@pytest.mark.parametrize('field,kwargs', [
+    ('state_code', {'state_code': 'NY'}),
+    ('country_code', {'country_code': 'US'}),
+])
+def test_a_venue_code_that_is_not_text_is_rejected(field, kwargs):
+    venues = [{'capacity': 100, field: None}]
+    with pytest.raises(ValueError, match='Invalid'):
+        rank_venues_by_capacity(venues, **kwargs)
+
+
+@pytest.mark.parametrize('capacity', [True, 1000.5])
+def test_capacity_must_be_a_whole_number_not_a_bool(capacity):
+    with pytest.raises(ValueError):
+        rank_venues_by_capacity([{'capacity': capacity}])
+
+
+def test_a_whole_float_capacity_is_accepted():
+    ranked = rank_venues_by_capacity([{'capacity': 1000.0}])
+    assert ranked == [{'capacity': 1000.0}]

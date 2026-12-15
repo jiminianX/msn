@@ -84,3 +84,23 @@ def test_main_prints_the_wsgi_line_and_each_key(capsys):
 def test_main_reports_bad_names(capsys):
     assert ak.main([]) == 1
     assert capsys.readouterr().err
+
+
+def test_load_keys_returns_each_name_and_key(two_keys):
+    assert ak.load_keys() == {'joseph': JOSEPH_KEY, 'ta': TA_KEY}
+
+
+def test_load_keys_ignores_blank_entries_and_spaces(monkeypatch):
+    monkeypatch.setenv(ak.API_KEYS_VAR, ' , joseph : abc ,, ')
+    assert ak.load_keys() == {'joseph': 'abc'}
+
+
+def test_load_keys_keeps_a_colon_inside_a_key(monkeypatch):
+    monkeypatch.setenv(ak.API_KEYS_VAR, 'joseph:a:b')
+    assert ak.load_keys() == {'joseph': 'a:b'}
+
+
+def test_load_keys_names_the_bad_entry_by_position(monkeypatch):
+    monkeypatch.setenv(ak.API_KEYS_VAR, 'joseph:abc,ta:')
+    with pytest.raises(ak.KeysNotConfigured, match='Entry 2'):
+        ak.load_keys()

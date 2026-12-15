@@ -21,7 +21,6 @@ jobs:
   build:
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
-    environment: pa_deploy
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -72,3 +71,51 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Deploys the API to PythonAnywhere after a change is merged to master and
+  # every test passes. Pull requests never run it.
+  deploy:
+    needs: [build, frontend]
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: pa_deploy
+    timeout-minutes: 10
+    # One deploy at a time; a newer merge waits for the one before it.
+    concurrency:
+      group: deploy-api
+      cancel-in-progress: false
+    env:
+      API_URL: https://jojimi.pythonanywhere.com
+      # PythonAnywhere's public host key, so ssh refuses any other server.
+      # Get it again with: ssh-keyscan -t rsa ssh.pythonanywhere.com
+      PA_HOST_KEY: ssh.pythonanywhere.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDZbe5mge56A/sQA06BQJFMtpjGJySAfwf0WSbsW6ttp1ezwcNgFd++7T/5iCpa7tGFWYhN0mHHU2VArUdo5wptgmS5ZiaHZwDrrTSwJLnac+L2uusZGhtYwIutm6af1ADkMkBKCkFLzwymzj+RsMJKivrec3tqoaT95+fz30aJnn9C84FhK134W/Ha+tc1tiL5CO52swZMfjoU+8C1H1OrdjVzMaeY/L9R6rmh5NEoGNdMLnT7HE+/Hhd7Ds+El7b9bsdDmsfl/Z6BYmnO+o4DBxdZOOYGAjjHWW38vP+ZVcq3WfStZkA7kOMoZ2dgTVJWL9LPIaYg9VsqQ76YijWH
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          PA_SSH_KEY: ${{ secrets.PA_SSH_KEY }}
+        run: |
+          if [ -z "$PA_SSH_KEY" ]; then
+            echo "The PA_SSH_KEY secret of the pa_deploy environment is not set. See 'Deploying the API' in the README." >&2
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PA_SSH_KEY" > ~/.ssh/pa_deploy
+          chmod 600 ~/.ssh/pa_deploy
+          printf '%s\n' "$PA_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<'EOF'
+          Host ssh.pythonanywhere.com
+            IdentityFile ~/.ssh/pa_deploy
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 30
+          EOF
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Check the live API answers
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors "$API_URL/hello"

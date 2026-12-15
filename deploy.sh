@@ -1,5 +1,6 @@
 #!/bin/bash
 # Deploys the code on master to the live API on PythonAnywhere.
+# GitHub runs it after every merge to master (see .github/workflows/main.yml).
 #
 # ssh asks for the PythonAnywhere password, unless you have set up an SSH
 # key there. The password is never stored, printed or passed as an argument.

@@ -72,10 +72,14 @@ def test_seed_all_writes_every_collection(store):
     assert set(counts) == {
         seed.VENUES_COLLECTION,
         seed.COUNTRIES_COLLECTION,
+        seed.STATES_COLLECTION,
+        seed.CITIES_COLLECTION,
         seed.LEAGUES_COLLECTION,
         seed.TEAMS_COLLECTION,
     }
     assert counts[seed.VENUES_COLLECTION] == VENUE_COUNT
+    assert counts[seed.STATES_COLLECTION] == 55
+    assert counts[seed.CITIES_COLLECTION] == 50
     assert all(count > 0 for count in counts.values())
 
 
@@ -89,6 +93,16 @@ def test_seed_writes_the_venue_documents(store):
     # booleans rather than as the CSV's text.
     assert msg['capacity'] == 19812
     assert msg['indoor'] is True
+
+
+def test_seed_writes_typed_city_and_state_documents(store):
+    seed.seed_all()
+    cities = collection_of(store, seed.CITIES_COLLECTION)
+    toronto = cities.docs[(('city_id', 'TORONTO_ON'),)]
+    assert toronto['population'] == 2794356
+    assert isinstance(toronto['latitude'], float)
+    states = collection_of(store, seed.STATES_COLLECTION)
+    assert states.docs[(('abbrev', 'QC'),)]['country_code'] == 'CA'
 
 
 def test_seeding_twice_leaves_one_copy(store):

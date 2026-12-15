@@ -1,8 +1,8 @@
 """
 End-to-end tests against a real MongoDB.
 
-Skipped unless RUN_DB_INTEGRATION=1, the same flag
-`states/tests/test_fancier.py` uses, so `make all_tests` stays green
+Skipped unless RUN_DB_INTEGRATION=1, the same flag the server
+tests' conftest uses, so `make all_tests` stays green
 on a machine with no database and in CI.
 
 Everything else in the suite substitutes the storage layer at a seam.

@@ -8,6 +8,8 @@ so the documentation cannot drift from the code.
 """
 from flask_restx import Model, fields
 
+import data.records as rec
+
 
 class MapOf(fields.Raw):
     """
@@ -38,26 +40,12 @@ ERROR = Model('Error', {
     'message': text('What went wrong', 'No venue found with id \'XYZ\'.'),
 })
 
-COUNTRY = Model('Country', {
-    'code': text('Two-letter country code', 'US'),
-    'name': text('Country name', 'United States'),
-})
-
 LEAGUE = Model('League', {
     'code': text('League code', 'NBA'),
     'name': text('League name', 'National Basketball Association'),
     'sport': text('Sport the league plays', 'Basketball'),
     'founded_year': fields.Integer(required=True, example=1946,
                                    description='Year the league began'),
-})
-
-STATE = Model('State', {
-    'name': text('State name', 'Alabama'),
-    'capital': text('Capital city', 'Montgomery'),
-    'population': fields.Integer(required=True, example=4903185,
-                                 description='Number of residents'),
-    'area_sq_miles': fields.Integer(required=True, example=52420,
-                                    description='Area in square miles'),
 })
 
 TEAM = Model('Team', {
@@ -72,6 +60,41 @@ TEAM = Model('Team', {
     'division': text('Division; empty for MLS, which has none',
                      'Atlantic'),
 })
+
+
+# The Swagger field for each kind of field in data/records.py.
+KIND_FIELDS = {
+    'code': fields.String, 'id': fields.String, 'text': fields.String,
+    'latitude': fields.Float, 'longitude': fields.Float,
+    'count': fields.Integer,
+}
+
+
+def spec_model(name, spec, required=True):
+    """
+    A model built from a records.Spec, so the documented fields are
+    always the ones the API checks. With required=False, for PATCH.
+    """
+    return Model(name, {
+        field.name: KIND_FIELDS[field.kind](
+            required=required, description=field.description,
+            example=field.example)
+        for field in spec.fields})
+
+
+COUNTRY = spec_model('Country', rec.COUNTRY)
+COUNTRY_PATCH = spec_model('CountryPatch', rec.COUNTRY, required=False)
+STATE = spec_model('State', rec.STATE)
+STATE_PATCH = spec_model('StatePatch', rec.STATE, required=False)
+CITY = spec_model('City', rec.CITY)
+CITY_PATCH = spec_model('CityPatch', rec.CITY, required=False)
+
+# The full and the patch model for each place, by collection.
+PLACE_MODELS = {
+    rec.COUNTRY.collection: (COUNTRY, COUNTRY_PATCH),
+    rec.STATE.collection: (STATE, STATE_PATCH),
+    rec.CITY.collection: (CITY, CITY_PATCH),
+}
 
 
 def venue_fields(required):
@@ -139,8 +162,9 @@ BOTH_LEAGUES_CITY = Model('CityWithBothLeagues', {
                            description='Leagues with a team in the city'),
 })
 
-RECORDS = (ERROR, COUNTRY, LEAGUE, STATE, TEAM, VENUE, VENUE_PATCH,
-           ROAD_TRIP_STOP, ROAD_TRIP, NEAREST, BOTH_LEAGUES_CITY)
+RECORDS = (ERROR, COUNTRY, COUNTRY_PATCH, STATE, STATE_PATCH, CITY,
+           CITY_PATCH, LEAGUE, TEAM, VENUE, VENUE_PATCH, ROAD_TRIP_STOP,
+           ROAD_TRIP, NEAREST, BOTH_LEAGUES_CITY)
 
 
 def register(api):

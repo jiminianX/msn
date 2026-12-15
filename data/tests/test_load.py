@@ -3,16 +3,10 @@ import pytest
 import data.cache as cache
 import data.db_connect as dbc
 import data.load as ld
+from data.tests.fake_mongo import as_documents, install_store
 
 VENUE_COUNT = 60
 TEAM_COUNT = 60
-
-
-def test_load_countries_from_csv():
-    countries = ld.load_countries_from_csv()
-    assert 'US' in countries
-    assert 'CA' in countries
-    assert countries['CA']['name'] == 'Canada'
 
 
 def test_load_leagues_from_csv():
@@ -42,17 +36,6 @@ def test_typed_league_rejects_a_bad_year():
 def test_load_csv_missing_file():
     with pytest.raises(FileNotFoundError):
         ld.load_csv('no/such/file.csv')
-
-
-def test_get_country(mongo_countries):
-    country = ld.get_country('us')
-    assert country['name'] == 'United States'
-    assert ld.get_country('US') == country
-
-
-def test_get_country_not_found(mongo_countries):
-    assert ld.get_country('ZZ') is None
-    assert ld.get_country(None) is None
 
 
 def test_get_league(mongo_leagues):
@@ -209,101 +192,8 @@ def test_typed_venue_boolean_spellings(raw, expected):
 #
 # load_venues() reads the venues collection, so these exercise that
 # path against an in-memory store. No mongod is needed, and the live
-# round trip stays covered by the RUN_DB_INTEGRATION test in
-# states/tests/test_fancier.py.
-
-
-class PingableAdmin:
-    def command(self, name, **kwargs):
-        return {'ok': 1}
-
-
-class StoredCollection:
-    def __init__(self, docs):
-        self._docs = docs
-
-    def find(self, filt=None):
-        # Fresh copies on purpose. db_connect.read() deletes _id from
-        # each document it is handed, so returning the stored dicts
-        # would make a second read raise KeyError. Real pymongo decodes
-        # new dicts per call, so copying is the faithful behaviour.
-        docs = [dict(doc) for doc in self._docs]
-        if filt:
-            docs = [doc for doc in docs
-                    if all(doc.get(k) == v for k, v in filt.items())]
-        return docs
-
-    def insert_one(self, doc):
-        stored = dict(doc)
-        stored[dbc.MONGO_ID] = len(self._docs) + 1
-        self._docs.append(stored)
-        # Real pymongo mutates the dict it is given by setting _id on
-        # it. Mimicking that is what makes the "no _id in the returned
-        # record" test meaningful rather than vacuous.
-        doc[dbc.MONGO_ID] = stored[dbc.MONGO_ID]
-        return stored
-
-    def update_one(self, filt, update, upsert=False):
-        for doc in self._docs:
-            if all(doc.get(k) == v for k, v in filt.items()):
-                doc.update(update['$set'])
-                return StoredUpdateResult(1)
-        return StoredUpdateResult(0)
-
-    def delete_one(self, filt):
-        for index, doc in enumerate(self._docs):
-            if all(doc.get(k) == v for k, v in filt.items()):
-                del self._docs[index]
-                return StoredDeleteResult(1)
-        return StoredDeleteResult(0)
-
-
-class StoredDeleteResult:
-    def __init__(self, deleted_count):
-        self.deleted_count = deleted_count
-
-
-class StoredUpdateResult:
-    def __init__(self, modified_count):
-        self.modified_count = modified_count
-        self.matched_count = modified_count
-
-
-class StoredDB:
-    def __init__(self, by_collection):
-        self._by_collection = by_collection
-
-    def __getitem__(self, collection):
-        # setdefault, not a bare get: an insert into a collection the
-        # store was not seeded with has to persist, the way it would
-        # in a real database.
-        return StoredCollection(
-            self._by_collection.setdefault(collection, []))
-
-
-class StoredClient:
-    def __init__(self, by_collection):
-        self._by_collection = by_collection
-        self.admin = PingableAdmin()
-
-    def __getitem__(self, db):
-        return StoredDB(self._by_collection)
-
-
-def as_documents(records):
-    """
-    Give each record an _id, the way a seeded collection would have.
-    """
-    return [dict(record, **{dbc.MONGO_ID: number})
-            for number, record in enumerate(records, start=1)]
-
-
-def install_store(monkeypatch, by_collection):
-    client = StoredClient(by_collection)
-    monkeypatch.delenv('CLOUD_MONGO', raising=False)
-    monkeypatch.setattr(dbc, 'client', None)
-    monkeypatch.setattr(dbc.pm, 'MongoClient', lambda *a, **kw: client)
-    return client
+# round trip stays covered by the RUN_DB_INTEGRATION tests in
+# data/tests/test_integration.py.
 
 
 @pytest.fixture
@@ -336,7 +226,7 @@ def mongo_countries(monkeypatch):
     """
     return install_store(monkeypatch, {
         ld.COUNTRIES_COLLECTION: as_documents(
-            ld.load_countries_from_csv().values()),
+            ld.load_reference_from_csv(ld.COUNTRIES_CSV, ld.CODE).values()),
     })
 
 
@@ -1075,49 +965,6 @@ def test_the_team_csv_loader_works_with_the_database_down(mongo_down):
     assert len(ld.load_teams_from_csv()) == TEAM_COUNT
 
 
-def test_load_countries_reads_the_collection(mongo_countries):
-    countries = ld.load_countries()
-    assert set(countries) == {'US', 'CA'}
-    assert countries['US']['name'] == 'United States'
-
-
-def test_load_countries_strips_the_mongo_id(mongo_countries):
-    """
-    _id is an ObjectId in a real database and is not JSON
-    serializable, so it must not reach the API response.
-    """
-    for country in ld.load_countries().values():
-        assert dbc.MONGO_ID not in country
-
-
-def test_load_countries_is_not_destructive(mongo_countries):
-    assert ld.load_countries() == ld.load_countries()
-
-
-def test_load_countries_raises_when_the_database_is_down(mongo_down):
-    with pytest.raises(dbc.DatabaseDown) as err:
-        ld.load_countries()
-    assert 'not reachable' in str(err.value)
-
-
-def test_get_country_raises_when_the_database_is_down(mongo_down):
-    """
-    get_country() resolves load_countries through the module
-    namespace, so it inherits the failure rather than returning None
-    -- which would be indistinguishable from 'no such code'.
-    """
-    with pytest.raises(dbc.DatabaseDown):
-        ld.get_country('US')
-
-
-def test_the_country_csv_loader_works_with_the_database_down(mongo_down):
-    """
-    The CSV path is the seed source and must not need Mongo, or
-    `make seed` could never populate an empty database.
-    """
-    assert len(ld.load_countries_from_csv()) == 2
-
-
 def test_load_leagues_reads_the_collection(mongo_leagues):
     leagues = ld.load_leagues()
     assert set(leagues) == {'NBA', 'MLS'}
@@ -1164,7 +1011,8 @@ def test_countries_and_leagues_are_separate_collections(mongo_leagues):
     here, so countries must read empty rather than echoing it.
     """
     assert set(ld.load_leagues()) == {'NBA', 'MLS'}
-    assert ld.load_countries() == {}
+    assert ld.load_reference(ld.COUNTRIES_COLLECTION, ld.CODE,
+                             'country') == {}
 
 
 def test_teams_and_venues_are_separate_collections(mongo_teams):
@@ -1209,7 +1057,8 @@ def test_load_reference_from_csv_applies_the_converter(reference_csv):
 def test_load_reference_reads_the_named_collection(mongo_countries):
     countries = ld.load_reference(ld.COUNTRIES_COLLECTION, ld.CODE,
                                   'country')
-    assert countries == ld.load_countries_from_csv()
+    assert countries == ld.load_reference_from_csv(ld.COUNTRIES_CSV,
+                                                   ld.CODE)
 
 
 def test_load_reference_names_the_data_when_the_database_is_down(
@@ -1221,7 +1070,6 @@ def test_load_reference_names_the_data_when_the_database_is_down(
 # The RAM cache: what the loaders keep, and when they read MongoDB again.
 
 LOADERS = [
-    ('load_countries', ld.COUNTRIES_COLLECTION),
     ('load_leagues', ld.LEAGUES_COLLECTION),
     ('load_teams', ld.TEAMS_COLLECTION),
     ('load_venues', ld.VENUES_COLLECTION),
@@ -1233,7 +1081,7 @@ def mongo_all(monkeypatch):
     """Every collection the API serves, seeded from the CSV files."""
     return install_store(monkeypatch, {
         ld.COUNTRIES_COLLECTION: as_documents(
-            ld.load_countries_from_csv().values()),
+            ld.load_reference_from_csv(ld.COUNTRIES_CSV, ld.CODE).values()),
         ld.LEAGUES_COLLECTION: as_documents(
             ld.load_leagues_from_csv().values()),
         ld.TEAMS_COLLECTION: as_documents(

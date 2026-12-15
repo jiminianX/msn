@@ -313,8 +313,8 @@ def test_is_db_up_is_false_when_unreachable(monkeypatch):
 
 def test_is_db_up_does_not_raise_when_unreachable(monkeypatch):
     """
-    Callers branch on this rather than catching -- states/query.py and
-    the endpoints both do -- so an exception here would turn a
+    Callers branch on this rather than catching -- the loaders and
+    the record writes both do -- so an exception here would turn a
     known-unavailable database into a 500 instead of a 503.
     """
     monkeypatch.delenv('CLOUD_MONGO', raising=False)

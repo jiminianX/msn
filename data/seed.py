@@ -19,17 +19,22 @@ import sys
 
 import data.db_connect as dbc
 import data.load as ld
+import data.records as rec
 
 VENUES_COLLECTION = 'venues'
 COUNTRIES_COLLECTION = 'countries'
 LEAGUES_COLLECTION = 'leagues'
 TEAMS_COLLECTION = 'teams'
+STATES_COLLECTION = rec.STATE.collection
+CITIES_COLLECTION = rec.CITY.collection
 
 # Each collection paired with the field that identifies a document, so
 # re-seeding matches an existing record instead of adding another.
 COLLECTION_KEYS = {
     VENUES_COLLECTION: ld.VENUE_ID,
-    COUNTRIES_COLLECTION: ld.CODE,
+    COUNTRIES_COLLECTION: rec.COUNTRY.key,
+    STATES_COLLECTION: rec.STATE.key,
+    CITIES_COLLECTION: rec.CITY.key,
     LEAGUES_COLLECTION: ld.CODE,
     TEAMS_COLLECTION: ld.TEAM_ID,
 }
@@ -72,8 +77,10 @@ def seed_all():
         dict: Collection name mapped to the number of records written.
     """
     sources = {
+        COUNTRIES_COLLECTION: rec.load_from_csv(rec.COUNTRY),
+        STATES_COLLECTION: rec.load_from_csv(rec.STATE),
+        CITIES_COLLECTION: rec.load_from_csv(rec.CITY),
         VENUES_COLLECTION: ld.load_venues_from_csv(),
-        COUNTRIES_COLLECTION: ld.load_countries_from_csv(),
         LEAGUES_COLLECTION: ld.load_leagues_from_csv(),
         TEAMS_COLLECTION: ld.load_teams_from_csv(),
     }

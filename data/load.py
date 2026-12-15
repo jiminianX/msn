@@ -120,31 +120,6 @@ def read_collection(collection, key, what):
     return dbc.read_dict(collection, key)
 
 
-def load_countries_from_csv():
-    """
-    Return every country from the CSV, keyed on its code.
-
-    The seed source for the countries collection. Every field is
-    text, so no conversion is needed.
-    """
-    return load_reference_from_csv(COUNTRIES_CSV, CODE)
-
-
-def load_countries():
-    """
-    Return every country from the countries collection, keyed on code.
-
-    Reads MongoDB, not the CSV. The CSV stays the seed source in
-    version control; run `make seed` on a fresh checkout. No silent
-    fallback, for the same reason load_venues() has none: it would
-    make a working database and a broken one give identical answers.
-
-    Raises:
-        dbc.DatabaseDown: when MongoDB is not reachable.
-    """
-    return load_reference(COUNTRIES_COLLECTION, CODE, 'country')
-
-
 def typed_league(row):
     """
     Return a copy of a league row with founded_year as an int.
@@ -182,7 +157,7 @@ def load_leagues():
     """
     Return every league from the leagues collection, keyed on code.
 
-    Reads MongoDB, not the CSV, on the same terms as load_countries().
+    Reads MongoDB, not the CSV, on the same terms as load_venues().
 
     Raises:
         dbc.DatabaseDown: when MongoDB is not reachable.
@@ -256,16 +231,6 @@ def get_team(team_id):
     if not isinstance(team_id, str):
         return None
     return load_teams().get(team_id.strip().upper())
-
-
-def get_country(code):
-    """
-    Return one country's dict, looked up by its two-letter code
-    (case-insensitive), or None if it isn't found.
-    """
-    if not isinstance(code, str):
-        return None
-    return load_countries().get(code.upper())
 
 
 def get_league(code):

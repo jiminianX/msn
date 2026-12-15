@@ -30,12 +30,24 @@ import os
 
 import pytest
 
+import data.cache as cache
 import data.load as data_load
 import security.api_keys as ak
 import states.query as sqry
 
 INTEGRATION_ENV = 'RUN_DB_INTEGRATION'
 TEST_API_KEY = 'test-only-key'
+
+
+@pytest.fixture(autouse=True)
+def empty_cache():
+    """
+    Start every test with an empty RAM cache, so with
+    RUN_DB_INTEGRATION=1 one test's reads cannot answer the next.
+    """
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @pytest.fixture(autouse=True)

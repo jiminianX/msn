@@ -165,7 +165,7 @@ teams: 60 records
 
 Seeding is idempotent — each document is upserted on its natural key, so running it again refreshes the records rather than duplicating them. Re-run it after editing a CSV.
 
-If MongoDB is not running, `make seed` exits non-zero and every endpoint that reads stored data returns 503. Only `/hello`, `/endpoints`, `/distance`, `/road_trip` and the Swagger pages keep working.
+If MongoDB is not running, `make seed` exits non-zero and every endpoint that reads stored data returns 503, once its [cached](#caching) copy is older than 60 seconds. Only `/hello`, `/endpoints`, `/distance`, `/road_trip` and the Swagger pages keep working.
 
 The test suite does not require MongoDB: it substitutes the storage layer at a seam, so `make all_tests` passes with or without a database running. To run the suite against a real seeded database instead, set `RUN_DB_INTEGRATION=1`.
 
@@ -184,6 +184,17 @@ http://127.0.0.1:8000
 The Swagger UI is accessible at the root URL. Every endpoint there has a summary, a description, its parameters, the shape of its request body and of each response, and what each error means. Under **Models**, each record lists its fields with a description and an example. To send a change, click **Authorize**, enter an API key, then use **Try it out** on that endpoint.
 
 `server/tests/test_swagger.py` fails if an endpoint is missing any of these. It also sends a real request to every read endpoint and checks the answer against its documented shape, so the documentation cannot drift from the code.
+
+## Caching
+
+The API keeps each collection (countries, leagues, teams and venues) in RAM for 60 seconds, in [data/cache.py](data/cache.py). Within that time a request is answered without reading MongoDB. After it, the next request reads the collection again.
+
+- **Changes through the API show at once.** Every venue POST, PUT, PATCH and DELETE clears the venue cache.
+- **Changes made elsewhere show within 60 seconds,** such as seeding or editing MongoDB directly.
+- **Each server process has its own cache.** If PythonAnywhere runs more than one, a process that did not handle a write can serve the old venue data for up to 60 seconds.
+- **If MongoDB goes down,** data read in the last 60 seconds is still served. After that, requests return 503 as before. A failed read is never cached.
+
+To change how long data is kept, change `TTL_SECONDS` in `data/cache.py`.
 
 ## Running the Web Page
 
@@ -252,7 +263,7 @@ If any of the last three is missing, the server reports which ones. To load the 
 python -m data.seed
 ```
 
-Do not use `make seed` for this: it always loads the local database. Seeding overwrites any change made through the API to a venue that is in the CSV.
+Do not use `make seed` for this: it always loads the local database. Seeding overwrites any change made through the API to a venue that is in the CSV. The live API shows the seeded data within 60 seconds, once its [cache](#caching) expires.
 
 ## Deploying the API to PythonAnywhere
 

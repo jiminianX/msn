@@ -40,7 +40,7 @@ def test_every_team_in_the_league_is_listed(teams, league):
                           for team in in_league(teams, league))
     assert conferences == {'Eastern': TEAMS_PER_CONFERENCE,
                            'Western': TEAMS_PER_CONFERENCE}
-    assert conferences.total() == TEAMS_PER_LEAGUE
+    assert sum(conferences.values()) == TEAMS_PER_LEAGUE
 
 
 def test_nba_divisions_are_full_and_in_the_right_conference(teams):
